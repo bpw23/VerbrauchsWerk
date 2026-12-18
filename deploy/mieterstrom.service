@@ -1,0 +1,23 @@
+[Unit]
+Description=Mieterstrom Modbus TCP backend
+After=network.target
+
+[Service]
+Type=simple
+User=mieterstrom
+Group=mieterstrom
+WorkingDirectory=/opt/mieterstrom/backend
+EnvironmentFile=/etc/mieterstrom/mieterstrom.env
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/opt/mieterstrom/venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000
+Restart=on-failure
+RestartSec=5
+UMask=0027
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/mieterstrom
+
+[Install]
+WantedBy=multi-user.target

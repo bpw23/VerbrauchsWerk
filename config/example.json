@@ -1,0 +1,69 @@
+{
+  "tenants": [
+    {
+      "name": "Beispielmieter",
+      "interval_minutes": 15,
+      "user": null,
+      "comment": "Intervall pro Mieter in Minuten",
+      "sites": [
+        {
+          "name": "Wohnung 1",
+          "address": "Beispielstraße 1",
+          "comment": "",
+          "devices": [
+            {
+              "name": "Kostal Wechselrichter",
+              "host": "192.168.1.20",
+              "port": 502,
+              "unit_id": 1,
+              "enabled": false,
+              "comment": "Kostal-Modbus-TCP; Register gemäß Gerätehandbuch eintragen",
+              "points": [
+                {
+                  "name": "AC-Leistung",
+                  "register": {
+                    "address": 0,
+                    "function": "holding",
+                    "data_type": "uint32",
+                    "endian": "big",
+                    "word_order": "big",
+                    "scale": 1,
+                    "offset": 0
+                  },
+                  "unit": "W",
+                  "comment": "Beispieladresse - vor Verwendung prüfen",
+                  "enabled": false
+                }
+              ]
+            },
+            {
+              "name": "Waveshare WSDEV0001",
+              "host": "192.168.1.21",
+              "port": 502,
+              "unit_id": 1,
+              "enabled": false,
+              "comment": "Modbus-RTU/TCP-Gateway; serielle Parameter am Gateway konfigurieren",
+              "points": [
+                {
+                  "name": "Energiebezug",
+                  "register": {
+                    "address": 0,
+                    "function": "input",
+                    "data_type": "uint32",
+                    "endian": "big",
+                    "word_order": "big",
+                    "scale": 0.1,
+                    "offset": 0
+                  },
+                  "unit": "kWh",
+                  "comment": "Beispieladresse - Registerkarte des Zählers prüfen",
+                  "enabled": false
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
