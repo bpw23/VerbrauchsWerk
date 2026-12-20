@@ -9,9 +9,12 @@ Backend, SQLite, einem React-/Tailwind-Frontend und einem Debian-Installer.
 - Admin- und Lesezugänge mit Passwort-Hashing und signierten Zugriffstokens.
 - Mietobjekte mit Name, Ort, Straße, Flur, Etage und zugehörigem Mieter verwalten.
 - Mieter mit Adresse, Kontaktdaten und eigenem Lesezugang in der Datenbank anlegen.
-- Messstellen, Modbus-Geräte und Registerpunkte über einen JSON-Editor pflegen.
-- Geräteprofile als JSON-Dateien vorhalten, in der Datenbank speichern und in der
-  Weboberfläche laden, bearbeiten und exportieren.
+- Zähler mit Formularfeldern und Dropdowns für Verbindung, Mietobjekt und
+  Messpunkte konfigurieren.
+- Zählerprofile als JSON-Vorlagen vorhalten und formularbasiert in der
+  Weboberfläche bearbeiten.
+- Mehrere Zähler einem Mietobjekt zuordnen und Messwerte je Zähler filtern.
+- Monatsverbrauch für ein wählbares Jahr aus Energie-Zählerständen berechnen.
 - Individuelles Erfassungsintervall je Mieter oder Mietobjekt.
 - Modbus-TCP-Abfrage von Holding- und Input-Registern; Werte werden als
   `uint16`, `int16`, `uint32`, `int32`, `uint64`, `int64`, `float32` oder
@@ -48,25 +51,24 @@ Backend weiter.
 
 ## Konfiguration und erste Schritte
 
-Melde dich als Admin an und öffne **Konfiguration**. Dort kann die vollständige
-Konfiguration als JSON exportiert, bearbeitet und importiert werden. Der Import
-legt neue Einträge an und aktualisiert passende Einträge anhand ihrer IDs; er
-löscht keine bestehenden Einträge oder Messwerte. Für Konfigurationsdateien
-ohne IDs werden Einträge anhand ihres Namens innerhalb des jeweiligen
-Elterneintrags zugeordnet.
+Melde dich als Admin an und öffne **Zähler**. Dort werden vorhandene Zähler und
+ihre Messpunkte über Eingabefelder und Dropdowns konfiguriert. Der Tab **Profile**
+enthält die formularbasierte Verwaltung der Zählerprofile. Die API stellt zusätzlich
+eine JSON-Konfigurationsschnittstelle für Importe und Exporte bereit.
 
-Die Bereiche **Mieter**, **Mietobjekte** und **Geräteprofile** bieten zusätzlich
-formularbasierte Verwaltung. Beim Anlegen eines Mieters werden dessen persönliche
-Daten und der zugehörige Lesezugang gemeinsam gespeichert. Einem Mietobjekt wird
-ein solcher Mieter zugeordnet; dieser Lesezugang sieht nur dessen Messwerte.
+Unter **Mietobjekte** wird neben dem Mieter auch eine Mehrfachauswahl der Zähler
+getroffen. Auf **Verbrauchsdaten** kann ein Mietobjekt und optional ein einzelner
+Zähler ausgewählt werden. Die Jahresauswahl berechnet den Monatsverbrauch als
+Differenz aufeinanderfolgender Energie-Zählerstände. **Abrechnungen** ist als
+Platzhalter für einen späteren Funktionsumfang angelegt.
 
 Die JSON-Vorlagen für Messgeräte liegen unter [`config/meter-devices`](config/meter-devices).
 Beim Start werden neue JSON-Dateien einmal in die Tabelle `meter_definitions`
 übernommen. Spätere Änderungen in der Weboberfläche bleiben dabei erhalten;
-gelöschte Profile werden nicht bei jedem Start wieder eingesetzt. Ein Profil kann
-auch als eigene JSON-Datei geladen, bearbeitet, exportiert und gelöscht werden.
-Bei der Zuordnung eines Profils zu einem Gerät werden dessen Messpunkte
-automatisch übernommen, sofern das Gerät keine eigenen Punkte enthält.
+gelöschte Profile werden nicht bei jedem Start wieder eingesetzt. Profile können
+formularbasiert bearbeitet und gelöscht werden. Bei der Zuordnung eines Profils
+zu einem neuen Gerät werden dessen Messpunkte automatisch übernommen, sofern das
+Gerät keine eigenen Punkte enthält.
 
 Ein minimales Beispiel ist in [`config/example.json`](config/example.json)
 enthalten. Bei Mietobjekten werden in der JSON-Konfiguration die vorhandenen
@@ -122,10 +124,11 @@ Anwendung nicht unverschlüsselt über ein öffentliches Netz betreiben.
   Netzwerk erreichbar sein.
 - Das MVP legt Tabellen automatisch an; für produktive Schemaänderungen sind
   künftig versionierte Datenbankmigrationen erforderlich.
-- Messwerte werden nicht automatisch gelöscht. Das manuelle Löschen eines
-  Mietobjekts entfernt jedoch auch dessen Messstellen, Geräte, Messpunkte und
-  Messwerte. Für den langfristigen Betrieb sollten Backups und Aufbewahrungsregeln
-  eingerichtet werden.
+- Messwerte werden nicht automatisch gelöscht. Beim Löschen eines Mietobjekts
+  bleiben seine Zähler und Messwerte als nicht zugeordnet erhalten. Das manuelle
+  Löschen eines Zählers oder Messpunkts entfernt auch die zugehörigen Messwerte.
+  Für den langfristigen Betrieb sollten Backups und Aufbewahrungsregeln eingerichtet
+  werden.
 
 ## Herkunft
 

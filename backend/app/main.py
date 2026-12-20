@@ -19,6 +19,7 @@ from .schemas import (
     ConfigurationInput,
     LoginInput,
     MeterDefinitionCollection,
+    MeterInput,
     MeterDefinitionInput,
     PointInput,
     RentalObjectCreateInput,
@@ -263,6 +264,122 @@ def _meter_definition_id(db: Session, key: str | None) -> int | None:
     return definition.id
 
 
+def _unassigned_site(db: Session) -> Site:
+    tenant = _ensure_internal_tenant(db)
+    site = db.scalar(select(Site).where(
+        Site.tenant_id == tenant.id,
+        Site.rental_object_id.is_(None),
+        Site.name == "Nicht zugeordnet",
+    ))
+    if site is None:
+        site = Site(tenant_id=tenant.id, rental_object_id=None, name="Nicht zugeordnet")
+        db.add(site)
+        db.flush()
+    return site
+
+
+def _site_for_rental_object(db: Session, rental_object_id: int) -> Site:
+    if db.get(RentalObject, rental_object_id) is None:
+        raise HTTPException(status_code=404, detail="Mietobjekt nicht gefunden")
+    site = db.scalar(
+        select(Site)
+        .where(Site.rental_object_id == rental_object_id)
+        .order_by(Site.id)
+    )
+    if site is None:
+        tenant = _ensure_internal_tenant(db)
+        site = Site(tenant_id=tenant.id, rental_object_id=rental_object_id, name="Messstellen")
+        db.add(site)
+        db.flush()
+    return site
+
+
+def _assign_meters(db: Session, rental_object_id: int, meter_ids: list[int]) -> None:
+    if len(set(meter_ids)) != len(meter_ids):
+        raise HTTPException(status_code=400, detail="Zähler-IDs müssen eindeutig sein")
+    devices = []
+    if meter_ids:
+        devices = db.scalars(select(Device).where(Device.id.in_(meter_ids))).all()
+        if len(devices) != len(meter_ids):
+            raise HTTPException(status_code=404, detail="Ein oder mehrere Zähler wurden nicht gefunden")
+    target_site = _site_for_rental_object(db, rental_object_id) if devices else None
+    for device in devices:
+        if device.site.rental_object_id != rental_object_id:
+            device.site = target_site
+    current_devices = db.scalars(
+        select(Device).join(Site, Device.site_id == Site.id).where(
+            Site.rental_object_id == rental_object_id
+        )
+    ).all()
+    unassigned_site = None
+    for device in current_devices:
+        if device.id not in meter_ids:
+            if unassigned_site is None:
+                unassigned_site = _unassigned_site(db)
+            device.site = unassigned_site
+    db.flush()
+
+
+def _sync_meter_points(db: Session, device: Device, point_inputs: list[PointInput] | None) -> None:
+    if point_inputs is None:
+        return
+    original_points = list(device.points)
+    saved_ids = set()
+    seen_point_ids = set()
+    seen_point_names = set()
+    for point_data in point_inputs:
+        if point_data.id is not None:
+            if point_data.id in seen_point_ids:
+                raise HTTPException(status_code=400, detail="Messpunkt-IDs müssen eindeutig sein")
+            seen_point_ids.add(point_data.id)
+        normalized_name = point_data.name.casefold()
+        if normalized_name in seen_point_names:
+            raise HTTPException(status_code=400, detail="Messpunktnamen müssen innerhalb eines Zählers eindeutig sein")
+        seen_point_names.add(normalized_name)
+        point = _upsert(db, MeasurementPoint, point_data, "device_id", device.id)
+        saved_ids.add(point.id)
+    db.flush()
+    for point in original_points:
+        if point.id not in saved_ids:
+            db.delete(point)
+    db.flush()
+
+
+def _meter_payload(item: Device) -> dict:
+    site = item.site
+    return {
+        "id": item.id,
+        "name": item.name,
+        "host": item.host,
+        "port": item.port,
+        "unit_id": item.unit_id,
+        "meter_definition": item.meter_definition.key if item.meter_definition else None,
+        "rental_object_id": site.rental_object_id,
+        "rental_object": site.rental_object.name if site.rental_object else None,
+        "tenant_id": site.tenant_id,
+        "site_id": site.id,
+        "site": site.name,
+        "enabled": item.enabled,
+        "comment": item.comment,
+        "points": [{
+            "id": point.id,
+            "name": point.name,
+            "register": point.register,
+            "unit": point.unit,
+            "comment": point.comment,
+            "enabled": point.enabled,
+        } for point in sorted(item.points, key=lambda point: point.name)],
+    }
+
+
+def _meter_query():
+    return select(Device).options(
+        joinedload(Device.site).joinedload(Site.rental_object),
+        joinedload(Device.meter_definition),
+        joinedload(Device.points),
+    )
+
+
 def _seed_meter_definitions() -> None:
     fixture_dir = Path(__file__).resolve().parents[2] / "config" / "meter-devices"
     if not fixture_dir.is_dir():
@@ -293,9 +410,9 @@ async def _poll_loop():
     while True:
         try:
             with SessionLocal() as db:
-                tenants = db.scalars(select(Tenant).where(
-                    Tenant.name != f"{INTERNAL_TENANT_PREFIX}system"
-                )).all()
+                # Der interne Tenant enthält die nicht zugeordneten Messstellen.
+                # Er wird über poll_tenant gefiltert und nur ohne Mietobjekt abgefragt.
+                tenants = db.scalars(select(Tenant)).all()
                 rental_objects = db.scalars(select(RentalObject)).all()
                 now = datetime.now(timezone.utc)
                 due_ids = [
@@ -398,8 +515,11 @@ def create_rental_object(
     if db.get(Renter, data.renter_id) is None:
         raise HTTPException(status_code=404, detail="Mieter nicht gefunden")
     _ensure_internal_tenant(db)
-    item = RentalObject(**data.model_dump())
+    item = RentalObject(**data.model_dump(exclude={"meter_ids"}))
     db.add(item)
+    db.flush()
+    if data.meter_ids is not None:
+        _assign_meters(db, item.id, data.meter_ids)
     db.commit()
     db.refresh(item)
     return _rental_object_payload(item)
@@ -417,8 +537,10 @@ def update_rental_object(
         raise HTTPException(status_code=404, detail="Mietobjekt nicht gefunden")
     if db.get(Renter, data.renter_id) is None:
         raise HTTPException(status_code=404, detail="Mieter nicht gefunden")
-    for key, value in data.model_dump().items():
+    for key, value in data.model_dump(exclude={"meter_ids"}).items():
         setattr(item, key, value)
+    if data.meter_ids is not None:
+        _assign_meters(db, item.id, data.meter_ids)
     db.commit()
     db.refresh(item)
     return _rental_object_payload(item)
@@ -433,6 +555,8 @@ def delete_rental_object(
     item = db.get(RentalObject, rental_object_id)
     if item is None:
         raise HTTPException(status_code=404, detail="Mietobjekt nicht gefunden")
+    # Zähler und ihre Messwerte gehören nicht zum Mietobjekt und bleiben erhalten.
+    _assign_meters(db, item.id, [])
     db.delete(item)
     db.commit()
 
@@ -448,6 +572,7 @@ def _rental_object_payload(item: RentalObject) -> dict:
         "renter_id": item.renter_id,
         "renter": f"{item.renter.first_name} {item.renter.last_name}",
         "interval_minutes": item.interval_minutes,
+        "meter_ids": [device.id for site in item.sites for device in site.devices],
     }
 
 
@@ -614,6 +739,106 @@ def delete_meter_definition(
     db.commit()
 
 
+@app.get("/api/meters")
+def list_meters(
+    rental_object_id: int | None = None,
+    tenant_id: int | None = None,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    query = (
+        _meter_query()
+        .join(Site, Device.site_id == Site.id)
+        .outerjoin(RentalObject, Site.rental_object_id == RentalObject.id)
+        .outerjoin(Renter, RentalObject.renter_id == Renter.id)
+    )
+    if user.role != "admin":
+        query = query.where(or_(
+            Site.tenant_id.in_(select(Tenant.id).where(Tenant.user_id == user.id)),
+            Renter.user_id == user.id,
+        ))
+    if rental_object_id is not None:
+        query = query.where(Site.rental_object_id == rental_object_id)
+    if tenant_id is not None:
+        query = query.where(Site.tenant_id == tenant_id)
+    return [
+        _meter_payload(item)
+        for item in db.scalars(query.order_by(Device.name)).unique().all()
+    ]
+
+
+@app.post("/api/meters", status_code=201)
+def create_meter(
+    data: MeterInput,
+    _admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    if data.rental_object_id is not None:
+        site = _site_for_rental_object(db, data.rental_object_id)
+    else:
+        site = _unassigned_site(db)
+    item = Device(
+        site=site,
+        name=data.name,
+        host=data.host,
+        port=data.port,
+        unit_id=data.unit_id,
+        enabled=data.enabled,
+        comment=data.comment,
+    )
+    db.add(item)
+    db.flush()
+    item.meter_definition_id = _meter_definition_id(db, data.meter_definition)
+    point_inputs = data.points
+    if point_inputs is None and item.meter_definition_id is not None:
+        point_inputs = _profile_points(db, data.meter_definition)
+    _sync_meter_points(db, item, point_inputs)
+    db.commit()
+    db.refresh(item)
+    return _meter_payload(item)
+
+
+@app.put("/api/meters/{meter_id}")
+def update_meter(
+    meter_id: int,
+    data: MeterInput,
+    _admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    item = db.get(Device, meter_id)
+    if item is None:
+        raise HTTPException(status_code=404, detail="Zähler nicht gefunden")
+    for key in ("name", "host", "port", "unit_id", "enabled", "comment"):
+        setattr(item, key, getattr(data, key))
+    item.meter_definition_id = _meter_definition_id(db, data.meter_definition)
+    if "rental_object_id" in data.model_fields_set:
+        if data.rental_object_id is not None:
+            if item.site.rental_object_id != data.rental_object_id:
+                item.site = _site_for_rental_object(db, data.rental_object_id)
+        elif item.site.rental_object_id is not None:
+            item.site = _unassigned_site(db)
+    point_inputs = data.points
+    if point_inputs is None and not item.points and item.meter_definition_id is not None:
+        point_inputs = _profile_points(db, data.meter_definition)
+    _sync_meter_points(db, item, point_inputs)
+    db.commit()
+    db.refresh(item)
+    return _meter_payload(item)
+
+
+@app.delete("/api/meters/{meter_id}", status_code=204)
+def delete_meter(
+    meter_id: int,
+    _admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    item = db.get(Device, meter_id)
+    if item is None:
+        raise HTTPException(status_code=404, detail="Zähler nicht gefunden")
+    db.delete(item)
+    db.commit()
+
+
 @app.get("/api/configuration")
 def get_configuration(
     _admin: User = Depends(require_admin),
@@ -655,15 +880,14 @@ def create_user(
     return {"id": user.id, "username": user.username, "role": user.role}
 
 
-@app.get("/api/readings")
-def list_readings(
-    tenant_id: int | None = None,
-    rental_object_id: int | None = None,
-    limit: int = Query(default=500, ge=1, le=5000),
-    since: datetime | None = None,
-    user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
-):
+def _db_datetime(value: datetime, db: Session) -> datetime:
+    if value.tzinfo is None:
+        return value
+    value = value.astimezone(timezone.utc)
+    return value.replace(tzinfo=None) if db.bind.dialect.name == "sqlite" else value
+
+
+def _readings_query(user: User):
     query = (
         select(Reading, MeasurementPoint, Device, Site, Tenant, RentalObject, Renter)
         .join(MeasurementPoint, Reading.point_id == MeasurementPoint.id)
@@ -675,16 +899,31 @@ def list_readings(
     )
     if user.role != "admin":
         query = query.where(or_(Tenant.user_id == user.id, Renter.user_id == user.id))
+    return query
+
+
+@app.get("/api/readings")
+def list_readings(
+    tenant_id: int | None = None,
+    rental_object_id: int | None = None,
+    device_id: int | None = None,
+    limit: int = Query(default=500, ge=1, le=5000),
+    since: datetime | None = None,
+    until: datetime | None = None,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    query = _readings_query(user)
     if tenant_id is not None:
         query = query.where(Tenant.id == tenant_id)
     if rental_object_id is not None:
         query = query.where(RentalObject.id == rental_object_id)
+    if device_id is not None:
+        query = query.where(Device.id == device_id)
     if since is not None:
-        if since.tzinfo is not None:
-            since = since.astimezone(timezone.utc)
-            if db.bind.dialect.name == "sqlite":
-                since = since.replace(tzinfo=None)
-        query = query.where(Reading.timestamp >= since)
+        query = query.where(Reading.timestamp >= _db_datetime(since, db))
+    if until is not None:
+        query = query.where(Reading.timestamp < _db_datetime(until, db))
     rows = db.execute(query.order_by(Reading.timestamp.desc()).limit(limit)).all()
     return [{
         "id": reading.id,
@@ -697,6 +936,94 @@ def list_readings(
         "rental_object_id": rental_object.id if rental_object else None,
         "site": site.name,
         "device": device.name,
+        "device_id": device.id,
         "point_id": point.id,
         "point": point.name,
     } for reading, point, device, site, tenant, rental_object, _renter in rows]
+
+
+@app.get("/api/consumption/monthly")
+def monthly_consumption(
+    year: int = Query(..., ge=2000, le=2100),
+    rental_object_id: int | None = None,
+    tenant_id: int | None = None,
+    device_id: int | None = None,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    end = datetime(year + 1, 1, 1, tzinfo=timezone.utc)
+    query = _readings_query(user).where(
+        Reading.timestamp < _db_datetime(end, db),
+        or_(
+            MeasurementPoint.unit.in_(["kWh", "kVArh", "kwh", "kvarh"]),
+            MeasurementPoint.name.ilike("%energie%"),
+            MeasurementPoint.name.ilike("%verbrauch%"),
+        ),
+    )
+    if tenant_id is not None:
+        query = query.where(Tenant.id == tenant_id)
+    if rental_object_id is not None:
+        query = query.where(RentalObject.id == rental_object_id)
+    if device_id is not None:
+        query = query.where(Device.id == device_id)
+    rows = db.execute(query.order_by(Reading.timestamp.asc())).all()
+
+    grouped = {}
+    for reading, point, device, _site, _tenant, _rental_object, _renter in rows:
+        group = grouped.setdefault(point.id, {
+            "point": point,
+            "device": device,
+            "readings": [],
+        })
+        group["readings"].append((_utc(reading.timestamp), reading.value))
+    groups = sorted(
+        grouped.values(),
+        key=lambda group: (group["device"].name, group["point"].name),
+    )
+
+    months = []
+    for month in range(1, 13):
+        month_start = datetime(year, month, 1, tzinfo=timezone.utc)
+        next_month = (
+            datetime(year + 1, 1, 1, tzinfo=timezone.utc)
+            if month == 12 else datetime(year, month + 1, 1, tzinfo=timezone.utc)
+        )
+        for group in groups:
+            readings = group["readings"]
+            current = [item for item in readings if month_start <= item[0] < next_month]
+            previous = [item for item in readings if item[0] < month_start]
+            value = None
+            complete = False
+            reset = False
+            if current:
+                end_value = current[-1][1]
+                if previous:
+                    baseline_time, start_value = previous[-1]
+                    previous_month_start = (
+                        datetime(year - 1, 12, 1, tzinfo=timezone.utc)
+                        if month == 1 else datetime(year, month - 1, 1, tzinfo=timezone.utc)
+                    )
+                    if baseline_time >= previous_month_start:
+                        value = end_value - start_value
+                        complete = True
+                    # Ein älterer Stand würde einen Verbrauch über mehrere
+                    # Monate dem aktuellen Monat vollständig zuschlagen.
+                else:
+                    start_value = current[0][1]
+                    value = end_value - start_value
+                if value is not None and value < 0:
+                    value = end_value
+                    complete = False
+                    reset = True
+            months.append({
+                "month": month,
+                "point_id": group["point"].id,
+                "device_id": group["device"].id,
+                "device": group["device"].name,
+                "point": group["point"].name,
+                "unit": group["point"].unit,
+                "value": value,
+                "complete": complete,
+                "reset": reset,
+            })
+    return {"year": year, "months": months}

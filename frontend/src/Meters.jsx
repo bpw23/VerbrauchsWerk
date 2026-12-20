@@ -1,0 +1,407 @@
+import { useCallback, useEffect, useState } from "react";
+import { Plus, RefreshCw, Trash2 } from "lucide-react";
+import { api } from "./api.js";
+import { Notice, PageHeading } from "./Management.jsx";
+
+const dataTypes = ["uint16", "int16", "uint32", "int32", "uint64", "int64", "float32", "float64"];
+
+function copyPoints(points = []) {
+  return points.map((point) => ({ ...point, register: { ...point.register } }));
+}
+
+function pointsWithoutIds(points = []) {
+  return copyPoints(points).map((point) => {
+    const copy = { ...point };
+    delete copy.id;
+    return copy;
+  });
+}
+
+function emptyPoint() {
+  return {
+    name: "",
+    register: {
+      address: 0,
+      function: "input",
+      data_type: "float32",
+      endian: "big",
+      word_order: "big",
+      scale: 1,
+      offset: 0,
+    },
+    unit: "",
+    comment: "",
+    enabled: true,
+  };
+}
+
+function emptyMeter() {
+  return {
+    name: "",
+    host: "",
+    port: 502,
+    unit_id: 1,
+    meter_definition: "",
+    rental_object_id: "",
+    enabled: true,
+    comment: "",
+    points: [],
+  };
+}
+
+function emptyProfile() {
+  return {
+    key: "neues_profil",
+    name: "Neues Profil",
+    manufacturer: "",
+    model: "",
+    description: "",
+    documentation_url: "",
+    port: 502,
+    unit_id: 1,
+    points: [],
+  };
+}
+
+function profileForm(item) {
+  return {
+    key: item.key,
+    name: item.name,
+    manufacturer: item.manufacturer || "",
+    model: item.model || "",
+    description: item.config?.description || "",
+    documentation_url: item.config?.documentation_url || "",
+    port: item.config?.defaults?.port || 502,
+    unit_id: item.config?.defaults?.unit_id ?? 1,
+    points: copyPoints(item.config?.points || []),
+  };
+}
+
+function PointEditor({ points, onChange }) {
+  function updatePoint(index, field, value) {
+    onChange(points.map((point, current) => current === index ? { ...point, [field]: value } : point));
+  }
+
+  function updateRegister(index, field, value) {
+    onChange(points.map((point, current) => current === index ? {
+      ...point,
+      register: { ...point.register, [field]: value },
+    } : point));
+  }
+
+  return <div className="point-editor">
+    <div className="panel-heading point-editor-heading"><div><h3>Messpunkte</h3>
+      <p>Register und Skalierung je Messwert konfigurieren.</p></div>
+      <button type="button" className="button button-secondary" onClick={() => onChange([...points, emptyPoint()])}><Plus size={15} /> Punkt hinzufügen</button></div>
+    {points.map((point, index) => <div className="point-card" key={point.id ?? index}>
+      <div className="point-card-heading"><strong>{point.name || `Messpunkt ${index + 1}`}</strong>
+        <button type="button" className="icon-button danger-button" aria-label="Messpunkt entfernen" onClick={() => onChange(points.filter((_item, current) => current !== index))}><Trash2 size={16} /></button></div>
+      <div className="form-grid">
+        <label className="field-label">Name<input required maxLength={160} value={point.name} onChange={(event) => updatePoint(index, "name", event.target.value)} /></label>
+        <label className="field-label">Einheit<input maxLength={32} value={point.unit} onChange={(event) => updatePoint(index, "unit", event.target.value)} /></label>
+        <label className="field-label">Registeradresse<input required type="number" min={0} max={65535} value={point.register.address} onChange={(event) => updateRegister(index, "address", Number(event.target.value))} /></label>
+        <label className="field-label">Funktion<select value={point.register.function} onChange={(event) => updateRegister(index, "function", event.target.value)}>
+          <option value="input">Input Register (FC04)</option><option value="holding">Holding Register (FC03)</option>
+        </select></label>
+        <label className="field-label">Datentyp<select value={point.register.data_type} onChange={(event) => updateRegister(index, "data_type", event.target.value)}>
+          {dataTypes.map((type) => <option value={type} key={type}>{type}</option>)}
+        </select></label>
+        <label className="field-label">Byte-Reihenfolge<select value={point.register.endian} onChange={(event) => updateRegister(index, "endian", event.target.value)}>
+          <option value="big">Big Endian</option><option value="little">Little Endian</option>
+        </select></label>
+        <label className="field-label">Wortreihenfolge<select value={point.register.word_order} onChange={(event) => updateRegister(index, "word_order", event.target.value)}>
+          <option value="big">High word first</option><option value="little">Low word first</option>
+        </select></label>
+        <label className="field-label">Skalierung<input required type="number" step="any" value={point.register.scale} onChange={(event) => updateRegister(index, "scale", Number(event.target.value))} /></label>
+        <label className="field-label">Offset<input required type="number" step="any" value={point.register.offset} onChange={(event) => updateRegister(index, "offset", Number(event.target.value))} /></label>
+        <label className="field-label form-span-2">Kommentar<input maxLength={1000} value={point.comment || ""} onChange={(event) => updatePoint(index, "comment", event.target.value)} /></label>
+        <label className="checkbox-field form-span-2"><input type="checkbox" checked={point.enabled} onChange={(event) => updatePoint(index, "enabled", event.target.checked)} /> Messpunkt aktiv</label>
+      </div>
+    </div>)}
+    {!points.length && <p className="field-help">Noch keine Messpunkte. Ein Profil kann beim Anlegen eines Zählers automatisch Punkte übernehmen.</p>}
+  </div>;
+}
+
+function ProfileManager({ onError }) {
+  const [definitions, setDefinitions] = useState([]);
+  const [selectedKey, setSelectedKey] = useState("");
+  const [form, setForm] = useState(emptyProfile);
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState("");
+  const [noticeKind, setNoticeKind] = useState("error");
+
+  const load = useCallback(async (preferredKey) => {
+    try {
+      const result = await api("/meter-definitions");
+      const available = result.definitions || [];
+      setDefinitions(available);
+      const chosen = available.find((item) => item.key === preferredKey) || available[0];
+      setSelectedKey(chosen?.key || "");
+      setForm(chosen ? profileForm(chosen) : emptyProfile());
+    } catch (reason) {
+      onError(reason.message);
+    } finally {
+      setLoading(false);
+    }
+  }, [onError]);
+
+  useEffect(() => { load(); }, [load]);
+
+  function update(field, value) {
+    setForm((current) => ({ ...current, [field]: value }));
+  }
+
+  function selectProfile(key) {
+    const item = definitions.find((definition) => definition.key === key);
+    setSelectedKey(key);
+    setForm(item ? profileForm(item) : emptyProfile());
+    setNotice("");
+  }
+
+  async function save(event) {
+    event.preventDefault();
+    setBusy(true);
+    setNotice("");
+    const profileKey = selectedKey || form.key;
+    const payload = {
+      key: profileKey,
+      name: form.name,
+      manufacturer: form.manufacturer,
+      model: form.model,
+      config: {
+        schema_version: 1,
+        protocol: "modbus_tcp",
+        description: form.description,
+        documentation_url: form.documentation_url,
+        defaults: { port: Number(form.port), unit_id: Number(form.unit_id) },
+        points: form.points,
+      },
+    };
+    try {
+      await api(`/meter-definitions/${encodeURIComponent(profileKey)}`, { method: "PUT", body: JSON.stringify(payload) });
+      setNoticeKind("success");
+      setNotice("Zählerprofil wurde gespeichert.");
+      await load(profileKey);
+    } catch (reason) {
+      setNoticeKind("error");
+      setNotice(reason.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function remove() {
+    if (!selectedKey || !window.confirm(`Profil „${selectedKey}“ wirklich löschen?`)) return;
+    setBusy(true);
+    try {
+      await api(`/meter-definitions/${encodeURIComponent(selectedKey)}`, { method: "DELETE" });
+      setNoticeKind("success");
+      setNotice("Profil wurde gelöscht.");
+      await load();
+    } catch (reason) {
+      setNoticeKind("error");
+      setNotice(reason.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return <div className="management-layout profile-layout">
+    <div className="panel profile-list-panel">
+      <div className="panel-heading"><div><h2>Verfügbare Profile</h2><p>Profile liefern Messpunkte und Standardwerte für Zähler.</p></div><span className="count-pill">{definitions.length}</span></div>
+      {loading ? <div className="table-empty">Profile werden geladen…</div> : <div className="profile-list">
+        {definitions.map((item) => <button type="button" key={item.key} className={`profile-list-item ${selectedKey === item.key ? "profile-list-active" : ""}`} onClick={() => selectProfile(item.key)}>
+          <strong>{item.name}</strong><span>{[item.manufacturer, item.model].filter(Boolean).join(" ") || item.key}</span><code>{item.key}</code>
+        </button>)}
+        {!definitions.length && <div className="table-empty">Noch keine Profile vorhanden.</div>}
+      </div>}
+      <button type="button" className="button button-secondary w-full mt-4" onClick={() => { setSelectedKey(""); setForm(emptyProfile()); }}><Plus size={15} /> Neues Profil</button>
+    </div>
+    <form className="panel management-form" onSubmit={save}>
+      <div className="panel-heading"><div><h2>{selectedKey ? "Profil bearbeiten" : "Neues Profil"}</h2><p>Stammdaten, Netzwerkstandards und Messpunkte.</p></div></div>
+      <div className="form-grid">
+        <label className="field-label">Schlüssel<input required pattern="[a-zA-Z0-9_.-]+" maxLength={100} readOnly={Boolean(selectedKey)} value={form.key} onChange={(event) => update("key", event.target.value)} />{selectedKey && <span className="field-help">Der Schlüssel kann nach dem Anlegen nicht geändert werden.</span>}</label>
+        <label className="field-label">Name<input required maxLength={160} value={form.name} onChange={(event) => update("name", event.target.value)} /></label>
+        <label className="field-label">Hersteller<input maxLength={120} value={form.manufacturer} onChange={(event) => update("manufacturer", event.target.value)} /></label>
+        <label className="field-label">Modell<input maxLength={120} value={form.model} onChange={(event) => update("model", event.target.value)} /></label>
+        <label className="field-label form-span-2">Beschreibung<textarea value={form.description} onChange={(event) => update("description", event.target.value)} /></label>
+        <label className="field-label form-span-2">Dokumentations-URL<input type="url" value={form.documentation_url} onChange={(event) => update("documentation_url", event.target.value)} /></label>
+        <label className="field-label">Standard-Port<input required type="number" min={1} max={65535} value={form.port} onChange={(event) => update("port", event.target.value)} /></label>
+        <label className="field-label">Standard Unit-ID<input required type="number" min={0} max={255} value={form.unit_id} onChange={(event) => update("unit_id", event.target.value)} /></label>
+      </div>
+      <PointEditor points={form.points} onChange={(points) => update("points", points)} />
+      <div className="form-actions">
+        {selectedKey && <button type="button" className="button button-secondary danger-button" onClick={remove} disabled={busy}>Profil löschen</button>}
+        <button className="button button-primary" disabled={busy}><RefreshCw size={15} className={busy ? "animate-spin" : ""} />{busy ? "Speichern…" : "Profil speichern"}</button>
+      </div>
+      <Notice text={notice} kind={noticeKind} />
+    </form>
+  </div>;
+}
+
+function MeterManager({ onError }) {
+  const [meters, setMeters] = useState([]);
+  const [objects, setObjects] = useState([]);
+  const [profiles, setProfiles] = useState([]);
+  const [form, setForm] = useState(emptyMeter);
+  const [editingId, setEditingId] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState("");
+  const [noticeKind, setNoticeKind] = useState("error");
+
+  const load = useCallback(async () => {
+    try {
+      const [meterItems, objectItems, profileResult] = await Promise.all([
+        api("/meters"), api("/rental-objects"), api("/meter-definitions"),
+      ]);
+      setMeters(meterItems);
+      setObjects(objectItems);
+      setProfiles(profileResult.definitions || []);
+    } catch (reason) {
+      onError(reason.message);
+    } finally {
+      setLoading(false);
+    }
+  }, [onError]);
+
+  useEffect(() => { load(); }, [load]);
+
+  function update(field, value) {
+    setForm((current) => ({ ...current, [field]: value }));
+  }
+
+  function reset() {
+    setEditingId(null);
+    setForm(emptyMeter());
+  }
+
+  function edit(item) {
+    setEditingId(item.id);
+    setForm({
+      ...item,
+      rental_object_id: item.rental_object_id ? String(item.rental_object_id) : "",
+      meter_definition: item.meter_definition || "",
+      points: copyPoints(item.points),
+    });
+    setNotice("");
+  }
+
+  function selectProfile(key) {
+    const profile = profiles.find((item) => item.key === key);
+    setForm((current) => ({
+      ...current,
+      meter_definition: key,
+      port: profile?.config?.defaults?.port || current.port,
+      unit_id: profile?.config?.defaults?.unit_id ?? current.unit_id,
+      points: !editingId && profile && current.points.length === 0
+        ? pointsWithoutIds(profile.config?.points || [])
+        : current.points,
+    }));
+  }
+
+  async function submit(event) {
+    event.preventDefault();
+    setBusy(true);
+    setNotice("");
+    const payload = {
+      name: form.name,
+      host: form.host,
+      port: Number(form.port),
+      unit_id: Number(form.unit_id),
+      meter_definition: form.meter_definition || null,
+      rental_object_id: form.rental_object_id ? Number(form.rental_object_id) : null,
+      enabled: form.enabled,
+      comment: form.comment,
+      points: form.points.map((point) => ({
+        ...point,
+        register: {
+          ...point.register,
+          address: Number(point.register.address),
+          scale: Number(point.register.scale),
+          offset: Number(point.register.offset),
+        },
+      })),
+    };
+    try {
+      if (editingId) await api(`/meters/${editingId}`, { method: "PUT", body: JSON.stringify(payload) });
+      else await api("/meters", { method: "POST", body: JSON.stringify(payload) });
+      setNoticeKind("success");
+      setNotice(editingId ? "Zähler wurde aktualisiert." : "Zähler wurde angelegt.");
+      reset();
+      await load();
+    } catch (reason) {
+      setNoticeKind("error");
+      setNotice(reason.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function remove(item) {
+    if (!window.confirm(`Zähler „${item.name}“ einschließlich Messpunkten und Messwerten löschen?`)) return;
+    try {
+      await api(`/meters/${item.id}`, { method: "DELETE" });
+      setNoticeKind("success");
+      setNotice("Zähler wurde gelöscht.");
+      if (editingId === item.id) reset();
+      await load();
+    } catch (reason) {
+      setNoticeKind("error");
+      setNotice(reason.message);
+    }
+  }
+
+  return <div className="management-layout">
+    <form className="panel management-form" onSubmit={submit}>
+      <div className="panel-heading"><div><h2>{editingId ? "Zähler bearbeiten" : "Neuen Zähler anlegen"}</h2>
+        <p>Verbindung, Mietobjekt und Messpunkte über Felder konfigurieren.</p></div><span className="panel-icon"><Plus size={18} /></span></div>
+      <div className="form-grid">
+        <label className="field-label">Name<input required maxLength={160} value={form.name} onChange={(event) => update("name", event.target.value)} /></label>
+        <label className="field-label">Mietobjekt<select value={form.rental_object_id} onChange={(event) => update("rental_object_id", event.target.value)}>
+          <option value="">Nicht zugeordnet</option>{objects.map((item) => <option value={item.id} key={item.id}>{item.name}</option>)}
+        </select></label>
+        <label className="field-label">Zählerprofil<select value={form.meter_definition} onChange={(event) => selectProfile(event.target.value)}>
+          <option value="">Ohne Profil</option>{profiles.map((item) => <option value={item.key} key={item.key}>{item.name}</option>)}
+        </select></label>
+        <label className="field-label">Host / IP<input required maxLength={255} value={form.host} onChange={(event) => update("host", event.target.value)} /></label>
+        <label className="field-label">Port<input required type="number" min={1} max={65535} value={form.port} onChange={(event) => update("port", event.target.value)} /></label>
+        <label className="field-label">Unit-ID<input required type="number" min={0} max={255} value={form.unit_id} onChange={(event) => update("unit_id", event.target.value)} /></label>
+        <label className="field-label form-span-2">Kommentar<textarea value={form.comment || ""} onChange={(event) => update("comment", event.target.value)} /></label>
+        <label className="checkbox-field form-span-2"><input type="checkbox" checked={form.enabled} onChange={(event) => update("enabled", event.target.checked)} /> Zähler aktiv</label>
+      </div>
+      <PointEditor points={form.points} onChange={(points) => update("points", points)} />
+      <p className="field-help">Entfernte Messpunkte werden beim Speichern gelöscht. Bestehende Messwerte eines entfernten Punktes werden ebenfalls entfernt.</p>
+      <div className="form-actions">
+        {editingId && <button type="button" className="button button-secondary" onClick={reset}>Abbrechen</button>}
+        <button className="button button-primary" disabled={busy}><RefreshCw size={15} className={busy ? "animate-spin" : ""} />{busy ? "Speichern…" : editingId ? "Änderungen speichern" : "Zähler anlegen"}</button>
+      </div>
+      <Notice text={notice} kind={noticeKind} />
+    </form>
+    <div className="panel management-list-panel">
+      <div className="panel-heading"><div><h2>Vorhandene Zähler</h2><p>Zuordnung und Modbus-Verbindung der einzelnen Geräte.</p></div><span className="count-pill">{meters.length}</span></div>
+      {loading ? <div className="table-empty">Zähler werden geladen…</div> : <div className="management-list">
+        {meters.map((item) => <div className="management-row" key={item.id}>
+          <div><strong>{item.name}</strong><span>{item.rental_object || "Nicht zugeordnet"} · {item.host}:{item.port} / Unit {item.unit_id}</span>
+            <span>{item.meter_definition || "Ohne Profil"} · {item.enabled ? "Aktiv" : "Deaktiviert"}</span></div>
+          <div className="row-actions"><button type="button" className="button button-secondary" onClick={() => edit(item)}>Bearbeiten</button>
+            <button type="button" className="button button-secondary danger-button" onClick={() => remove(item)}>Löschen</button></div>
+        </div>)}
+        {!meters.length && <div className="table-empty">Noch keine Zähler angelegt.</div>}
+      </div>}
+    </div>
+  </div>;
+}
+
+export function MeterManagement({ onError }) {
+  const [view, setView] = useState("meters");
+  return <>
+    <PageHeading eyebrow="MODBUS VERWALTUNG" title="Zähler"
+      description="Vorhandene Zähler und ihre Messpunkte konfigurieren und Mietobjekten zuordnen.">
+      <div className="tab-bar"><button type="button" className={view === "meters" ? "tab-active" : ""} onClick={() => setView("meters")}>Zähler</button>
+        <button type="button" className={view === "profiles" ? "tab-active" : ""} onClick={() => setView("profiles")}>Profile</button></div>
+    </PageHeading>
+    {view === "meters" ? <MeterManager onError={onError} /> : <ProfileManager onError={onError} />}
+  </>;
+}

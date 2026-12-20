@@ -219,7 +219,7 @@ def test_site_can_be_explicitly_detached_to_a_tenant(db):
     assert site.devices[0].host == "neu"
 
 
-def test_deleting_rental_object_removes_dependent_configuration_and_readings(db):
+def test_deleting_rental_object_preserves_meters_and_readings(db):
     renter = make_renter(db)
     import_configuration(db, ConfigurationInput.model_validate({
         "rental_objects": [{
@@ -249,9 +249,11 @@ def test_deleting_rental_object_removes_dependent_configuration_and_readings(db)
     delete_rental_object(rental_object.id, None, db)
 
     assert db.get(Site, site_id) is None
-    assert db.get(Device, device_id) is None
-    assert db.get(MeasurementPoint, point_id) is None
-    assert db.scalar(select(Reading).where(Reading.point_id == point_id)) is None
+    device = db.get(Device, device_id)
+    assert device is not None
+    assert device.site.rental_object_id is None
+    assert db.get(MeasurementPoint, point_id) is not None
+    assert db.scalar(select(Reading).where(Reading.point_id == point_id)) is not None
 
 
 def test_readings_since_filter_normalizes_utc_offsets(db):

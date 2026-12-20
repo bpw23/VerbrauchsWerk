@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { ArrowDownToLine, ArrowUpFromLine, Plus, RefreshCw } from "lucide-react";
+import { Plus } from "lucide-react";
 import { api } from "./api.js";
 
 const emptyRenter = {
@@ -22,29 +22,15 @@ const emptyRentalObject = {
   floor: "",
   renter_id: "",
   interval_minutes: 15,
+  meter_ids: [],
 };
 
-const newMeterProfile = {
-  key: "neues_messgeraet",
-  name: "Neues Messgerät",
-  manufacturer: "",
-  model: "",
-  config: {
-    schema_version: 1,
-    protocol: "modbus_tcp",
-    description: "",
-    documentation_url: "",
-    defaults: { port: 502, unit_id: 1 },
-    points: [],
-  },
-};
-
-function Notice({ text, kind }) {
+export function Notice({ text, kind }) {
   if (!text) return null;
   return <p className={`notice ${kind === "success" ? "notice-success" : "notice-error"} mt-4`}>{text}</p>;
 }
 
-function PageHeading({ eyebrow, title, description, children }) {
+export function PageHeading({ eyebrow, title, description, children }) {
   return <div className="page-heading">
     <div><p className="eyebrow">{eyebrow}</p><h1>{title}</h1><p className="text-muted">{description}</p></div>
     {children}
@@ -177,6 +163,7 @@ export function RenterManagement({ onError }) {
 export function RentalObjectManagement({ onError }) {
   const [items, setItems] = useState([]);
   const [renters, setRenters] = useState([]);
+  const [meters, setMeters] = useState([]);
   const [form, setForm] = useState({ ...emptyRentalObject });
   const [editingId, setEditingId] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -186,9 +173,12 @@ export function RentalObjectManagement({ onError }) {
 
   const load = useCallback(async () => {
     try {
-      const [objects, renterItems] = await Promise.all([api("/rental-objects"), api("/renters")]);
+      const [objects, renterItems, meterItems] = await Promise.all([
+        api("/rental-objects"), api("/renters"), api("/meters"),
+      ]);
       setItems(objects);
       setRenters(renterItems);
+      setMeters(meterItems);
     } catch (reason) {
       onError(reason.message);
     } finally {
@@ -209,7 +199,7 @@ export function RentalObjectManagement({ onError }) {
 
   function edit(item) {
     setEditingId(item.id);
-    setForm({ ...item, renter_id: String(item.renter_id) });
+    setForm({ ...item, renter_id: String(item.renter_id), meter_ids: item.meter_ids || [] });
     setNotice("");
   }
 
@@ -225,6 +215,7 @@ export function RentalObjectManagement({ onError }) {
       floor: form.floor,
       renter_id: Number(form.renter_id),
       interval_minutes: Number(form.interval_minutes),
+      meter_ids: form.meter_ids.map(Number),
     };
     try {
       if (editingId) {
@@ -245,7 +236,7 @@ export function RentalObjectManagement({ onError }) {
   }
 
   async function remove(item) {
-    if (!window.confirm(`Mietobjekt „${item.name}“ einschließlich zugeordneter Messstellen und Messwerte wirklich löschen?`)) return;
+    if (!window.confirm(`Mietobjekt „${item.name}“ wirklich löschen? Zähler und Messwerte bleiben als nicht zugeordnet erhalten.`)) return;
     try {
       await api(`/rental-objects/${item.id}`, { method: "DELETE" });
       setNoticeKind("success");
@@ -278,6 +269,9 @@ export function RentalObjectManagement({ onError }) {
             {renters.map((renter) => <option value={renter.id} key={renter.id}>{renter.first_name} {renter.last_name} ({renter.username})</option>)}
           </select></label>
           <label className="field-label">Intervall in Minuten<input required type="number" min={1} max={10080} value={form.interval_minutes} onChange={(event) => update("interval_minutes", event.target.value)} /></label>
+          <label className="field-label form-span-2">Zähler zuordnen<select multiple value={form.meter_ids.map(String)} onChange={(event) => update("meter_ids", Array.from(event.target.selectedOptions, (option) => Number(option.value)))}>
+            {meters.map((meter) => <option value={meter.id} key={meter.id}>{meter.name} · {meter.host}</option>)}
+          </select><span className="field-help">Mehrfachauswahl mit Strg/Cmd. Nicht ausgewählte Zähler werden aus diesem Objekt entfernt.</span></label>
         </div>
         <div className="form-actions">
           {editingId && <button type="button" className="button button-secondary" onClick={reset}>Abbrechen</button>}
@@ -287,11 +281,12 @@ export function RentalObjectManagement({ onError }) {
         <Notice text={notice} kind={noticeKind} />
       </form>
       <div className="panel management-list-panel">
-        <div className="panel-heading"><div><h2>Vorhandene Mietobjekte</h2><p>Messstellen werden in der JSON-Konfiguration zugeordnet.</p></div><span className="count-pill">{items.length}</span></div>
+        <div className="panel-heading"><div><h2>Vorhandene Mietobjekte</h2><p>Mieter und Zähler werden direkt dem Objekt zugeordnet.</p></div><span className="count-pill">{items.length}</span></div>
         {loading ? <div className="table-empty">Mietobjekte werden geladen…</div> : <div className="management-list">
           {items.map((item) => <div className="management-row" key={item.id}>
             <div><strong>{item.name}</strong><span>{item.renter} · {[item.location, item.street].filter(Boolean).join(", ") || "Adresse nicht angegeben"}</span>
-              <span>Flur: {item.level || "—"} · Etage: {item.floor || "—"}</span></div>
+              <span>Flur: {item.level || "—"} · Etage: {item.floor || "—"}</span>
+              <span>Zähler: {item.meter_ids?.map((id) => meters.find((meter) => meter.id === id)?.name).filter(Boolean).join(", ") || "—"}</span></div>
             <div className="row-actions"><button type="button" className="button button-secondary" onClick={() => edit(item)}>Bearbeiten</button>
               <button type="button" className="button button-secondary danger-button" onClick={() => remove(item)}>Löschen</button></div>
           </div>)}
@@ -299,151 +294,5 @@ export function RentalObjectManagement({ onError }) {
         </div>}
       </div>
     </div>
-  </>;
-}
-
-export function MeterDefinitionManagement({ onError }) {
-  const [definitions, setDefinitions] = useState([]);
-  const [selectedKey, setSelectedKey] = useState("");
-  const [text, setText] = useState("");
-  const [loading, setLoading] = useState(true);
-  const [busy, setBusy] = useState(false);
-  const [notice, setNotice] = useState("");
-  const [noticeKind, setNoticeKind] = useState("error");
-
-  const load = useCallback(async (preferredKey) => {
-    try {
-      const result = await api("/meter-definitions");
-      const available = result.definitions || [];
-      setDefinitions(available);
-      const chosen = available.find((item) => item.key === preferredKey) || available[0];
-      setSelectedKey(chosen?.key || "");
-      setText(chosen ? JSON.stringify(chosen, null, 2) : JSON.stringify(newMeterProfile, null, 2));
-    } catch (reason) {
-      onError(reason.message);
-    } finally {
-      setLoading(false);
-    }
-  }, [onError]);
-
-  useEffect(() => { load(); }, [load]);
-
-  function selectProfile(key) {
-    const item = definitions.find((definition) => definition.key === key);
-    setSelectedKey(key);
-    setText(item ? JSON.stringify(item, null, 2) : JSON.stringify(newMeterProfile, null, 2));
-    setNotice("");
-  }
-
-  function createNew() {
-    setSelectedKey("");
-    setText(JSON.stringify(newMeterProfile, null, 2));
-    setNoticeKind("success");
-    setNotice("Neues Profil geladen. Schlüssel und Messpunkte anpassen, dann speichern.");
-  }
-
-  async function save() {
-    let payload;
-    try {
-      payload = JSON.parse(text);
-      if (!payload || typeof payload !== "object" || !payload.key) throw new Error("Ein Profil-Schlüssel ist erforderlich.");
-    } catch (reason) {
-      setNoticeKind("error");
-      setNotice(reason.message);
-      return;
-    }
-    setBusy(true);
-    setNotice("");
-    try {
-      const saved = await api(`/meter-definitions/${encodeURIComponent(payload.key)}`, {
-        method: "PUT",
-        body: JSON.stringify(payload),
-      });
-      setNoticeKind("success");
-      setNotice("Geräteprofil wurde in der Datenbank gespeichert.");
-      await load(saved.key);
-    } catch (reason) {
-      setNoticeKind("error");
-      setNotice(reason.message);
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function remove() {
-    if (!selectedKey || !window.confirm(`Geräteprofil „${selectedKey}“ wirklich löschen?`)) return;
-    setBusy(true);
-    setNotice("");
-    try {
-      await api(`/meter-definitions/${encodeURIComponent(selectedKey)}`, { method: "DELETE" });
-      setNoticeKind("success");
-      setNotice("Geräteprofil wurde gelöscht. Bereits übernommene Messpunkte bleiben erhalten.");
-      await load();
-    } catch (reason) {
-      setNoticeKind("error");
-      setNotice(reason.message);
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function upload(event) {
-    const file = event.target.files?.[0];
-    if (!file) return;
-    try {
-      const parsed = JSON.parse(await file.text());
-      const payload = parsed.definitions?.length === 1 ? parsed.definitions[0] : parsed;
-      if (!payload?.key) throw new Error("Die Datei enthält kein einzelnes Geräteprofil.");
-      setSelectedKey("");
-      setText(JSON.stringify(payload, null, 2));
-      setNoticeKind("success");
-      setNotice(`Datei ${file.name} geladen. Prüfen und anschließend speichern.`);
-    } catch (reason) {
-      setNoticeKind("error");
-      setNotice(reason.message || "Datei konnte nicht gelesen werden.");
-    }
-    event.target.value = "";
-  }
-
-  function download() {
-    const blob = new Blob([text], { type: "application/json" });
-    const url = URL.createObjectURL(blob);
-    const anchor = document.createElement("a");
-    anchor.href = url;
-    anchor.download = `${selectedKey || "geraeteprofil"}.json`;
-    anchor.click();
-    URL.revokeObjectURL(url);
-  }
-
-  return <>
-    <PageHeading eyebrow="MODBUS GERÄTE" title="Geräteprofile"
-      description="Für jedes Messgerät eine JSON-Konfiguration mit Registerpunkten, Einheiten und Modbus-Standardwerten.">
-      <div className="heading-actions"><label className="button button-secondary upload-button"><ArrowUpFromLine size={16} /> JSON laden
-        <input type="file" accept=".json,application/json" onChange={upload} /></label>
-        <button type="button" className="button button-secondary" onClick={download}><ArrowDownToLine size={16} /> Export</button>
-        <button type="button" className="button button-primary" onClick={createNew}><Plus size={16} /> Neues Profil</button></div>
-    </PageHeading>
-    <div className="management-layout profile-layout">
-      <div className="panel profile-list-panel">
-        <div className="panel-heading"><div><h2>Verfügbare Profile</h2><p>JSON-Vorlagen werden beim Start in die Datenbank übernommen.</p></div><span className="count-pill">{definitions.length}</span></div>
-        {loading ? <div className="table-empty">Profile werden geladen…</div> : <div className="profile-list">
-          {definitions.map((item) => <button type="button" key={item.key} className={`profile-list-item ${selectedKey === item.key ? "profile-list-active" : ""}`} onClick={() => selectProfile(item.key)}>
-            <strong>{item.name}</strong><span>{[item.manufacturer, item.model].filter(Boolean).join(" ") || item.key}</span><code>{item.key}</code>
-          </button>)}
-          {!definitions.length && <div className="table-empty">Noch keine Geräteprofile vorhanden.</div>}
-        </div>}
-      </div>
-      <div className="panel editor-panel profile-editor-panel">
-        <div className="panel-heading"><div><h2>JSON-Konfiguration</h2><p>Änderungen werden erst nach dem Speichern in der Datenbank übernommen.</p></div><span className="json-pill">JSON</span></div>
-        <textarea className="json-editor profile-json-editor" spellCheck="false" aria-label="Geräteprofil JSON" value={text} onChange={(event) => setText(event.target.value)} />
-        <div className="editor-footer"><div className="muted-hint">Messpunkte ohne ID werden beim Zuordnen an ein Gerät aus dem Profil übernommen.</div>
-          <div className="form-actions editor-actions">
-            <button type="button" className="button button-secondary danger-button" onClick={remove} disabled={busy || !selectedKey}>Profil löschen</button>
-            <button type="button" className="button button-primary" onClick={save} disabled={busy || !text}><RefreshCw size={16} className={busy ? "animate-spin" : ""} />{busy ? "Speichern…" : "Profil speichern"}</button>
-          </div></div>
-        <Notice text={notice} kind={noticeKind} />
-      </div>
-    </div>
-    <div className="info-card"><RefreshCw size={19} /><div><strong>Vor Inbetriebnahme prüfen</strong><p>Registeradresse, Funktion, Datentyp, Byte- und Wortreihenfolge müssen zum konkreten Gerät und dessen Firmware passen. Das Eastron-Profil ist eine Beispielkonfiguration.</p></div></div>
   </>;
 }

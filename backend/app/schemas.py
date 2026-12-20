@@ -51,6 +51,20 @@ class DeviceInput(BaseModel):
     points: list[PointInput] = Field(default_factory=list)
 
 
+class MeterInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(min_length=1, max_length=160)
+    host: str = Field(min_length=1, max_length=255)
+    port: int = Field(default=502, ge=1, le=65535)
+    unit_id: int = Field(default=1, ge=0, le=255)
+    meter_definition: str | None = Field(default=None, pattern=r"^[a-zA-Z0-9_.-]{1,100}$")
+    rental_object_id: int | None = Field(default=None, gt=0)
+    enabled: bool = True
+    comment: str = ""
+    points: list[PointInput] | None = Field(default=None)
+
+
 class SiteInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -175,6 +189,7 @@ class RentalObjectCreateInput(BaseModel):
     level: str = Field(default="", max_length=80)
     renter_id: int = Field(gt=0)
     interval_minutes: int = Field(default=15, ge=1, le=10080)
+    meter_ids: list[int] | None = Field(default=None)
 
 
 class LoginInput(BaseModel):
