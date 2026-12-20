@@ -7,8 +7,12 @@ Backend, SQLite, einem React-/Tailwind-Frontend und einem Debian-Installer.
 ## Funktionen
 
 - Admin- und Lesezugänge mit Passwort-Hashing und signierten Zugriffstokens.
-- Mieter, Messstellen, Geräte und Registerpunkte über einen JSON-Editor pflegen.
-- Individuelles Erfassungsintervall je Mieter.
+- Mietobjekte mit Name, Ort, Straße, Flur, Etage und zugehörigem Mieter verwalten.
+- Mieter mit Adresse, Kontaktdaten und eigenem Lesezugang in der Datenbank anlegen.
+- Messstellen, Modbus-Geräte und Registerpunkte über einen JSON-Editor pflegen.
+- Geräteprofile als JSON-Dateien vorhalten, in der Datenbank speichern und in der
+  Weboberfläche laden, bearbeiten und exportieren.
+- Individuelles Erfassungsintervall je Mieter oder Mietobjekt.
 - Modbus-TCP-Abfrage von Holding- und Input-Registern; Werte werden als
   `uint16`, `int16`, `uint32`, `int32`, `uint64`, `int64`, `float32` oder
   `float64` dekodiert und skaliert gespeichert.
@@ -51,8 +55,24 @@ löscht keine bestehenden Einträge oder Messwerte. Für Konfigurationsdateien
 ohne IDs werden Einträge anhand ihres Namens innerhalb des jeweiligen
 Elterneintrags zugeordnet.
 
+Die Bereiche **Mieter**, **Mietobjekte** und **Geräteprofile** bieten zusätzlich
+formularbasierte Verwaltung. Beim Anlegen eines Mieters werden dessen persönliche
+Daten und der zugehörige Lesezugang gemeinsam gespeichert. Einem Mietobjekt wird
+ein solcher Mieter zugeordnet; dieser Lesezugang sieht nur dessen Messwerte.
+
+Die JSON-Vorlagen für Messgeräte liegen unter [`config/meter-devices`](config/meter-devices).
+Beim Start werden neue JSON-Dateien einmal in die Tabelle `meter_definitions`
+übernommen. Spätere Änderungen in der Weboberfläche bleiben dabei erhalten;
+gelöschte Profile werden nicht bei jedem Start wieder eingesetzt. Ein Profil kann
+auch als eigene JSON-Datei geladen, bearbeitet, exportiert und gelöscht werden.
+Bei der Zuordnung eines Profils zu einem Gerät werden dessen Messpunkte
+automatisch übernommen, sofern das Gerät keine eigenen Punkte enthält.
+
 Ein minimales Beispiel ist in [`config/example.json`](config/example.json)
-enthalten. `register` beschreibt den Registerpunkt:
+enthalten. Bei Mietobjekten werden in der JSON-Konfiguration die vorhandenen
+Felder `level` als Flur und `floor` als Etage verwendet. Eine Messstelle kann
+mit `rental_object_id: null` in einem `tenants`-Eintrag erneut einem Mieter
+zugeordnet werden. `register` beschreibt den Registerpunkt:
 
 ```json
 {
@@ -71,10 +91,11 @@ Registeradresse, Funktion, Datentyp, Skalierung und ggf. Wortreihenfolge anhand
 des Handbuchs und der Modbus-Einstellungen des konkreten Zählers geprüft
 werden. Geräte werden über IP/Hostname, TCP-Port und Unit-ID konfiguriert.
 
-Unter **Benutzer** kann ein Admin reine Lesezugänge anlegen. Ein Mieter kann
-einem Benutzernamen zugeordnet werden; dieser Benutzer sieht dann nur die
-Messwerte des zugeordneten Mieters. Nicht zugeordnete Mieter sind für
-Lesezugänge nicht sichtbar. Admins können alle Daten sehen und konfigurieren.
+Unter **Mieter** kann ein Admin Personendaten sowie Benutzername und Passwort
+eines Lesezugangs anlegen. Unter **Mietobjekte** wird dieser Mieter einem Objekt
+zugeordnet. Der zugehörige Benutzer sieht dann nur die Messwerte des Objekts.
+Unter **Benutzer** können zusätzlich allgemeine, nicht einem Mieter zugeordnete
+Lesezugänge verwaltet werden. Admins können alle Daten sehen und konfigurieren.
 
 ## Debian installieren
 
@@ -101,8 +122,10 @@ Anwendung nicht unverschlüsselt über ein öffentliches Netz betreiben.
   Netzwerk erreichbar sein.
 - Das MVP legt Tabellen automatisch an; für produktive Schemaänderungen sind
   künftig versionierte Datenbankmigrationen erforderlich.
-- Messwerte werden nicht automatisch gelöscht. Für den langfristigen Betrieb
-  sollten Backups und Aufbewahrungsregeln eingerichtet werden.
+- Messwerte werden nicht automatisch gelöscht. Das manuelle Löschen eines
+  Mietobjekts entfernt jedoch auch dessen Messstellen, Geräte, Messpunkte und
+  Messwerte. Für den langfristigen Betrieb sollten Backups und Aufbewahrungsregeln
+  eingerichtet werden.
 
 ## Herkunft
 

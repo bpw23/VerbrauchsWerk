@@ -28,7 +28,9 @@ install -d "$APP_DIR" "$WEB_DIR"
 
 cp -a "$SCRIPT_DIR/backend" "$APP_DIR/"
 cp -a "$SCRIPT_DIR/frontend" "$APP_DIR/"
-chown -R root:root "$APP_DIR/backend" "$APP_DIR/frontend"
+install -d "$APP_DIR/config"
+cp -a "$SCRIPT_DIR/config/." "$APP_DIR/config/"
+chown -R root:root "$APP_DIR/backend" "$APP_DIR/frontend" "$APP_DIR/config"
 
 python3 -m venv "$APP_DIR/venv"
 "$APP_DIR/venv/bin/pip" install --upgrade pip

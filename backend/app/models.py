@@ -49,7 +49,7 @@ class RentalObject(Base):
     interval_minutes: Mapped[int] = mapped_column(Integer, default=15)
     last_polled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     renter: Mapped[Renter] = relationship(back_populates="rental_objects")
-    sites: Mapped[list["Site"]] = relationship(back_populates="rental_object")
+    sites: Mapped[list["Site"]] = relationship(back_populates="rental_object", cascade="all, delete-orphan")
 
 
 class MeterDefinition(Base):
@@ -137,3 +137,10 @@ class Reading(Base):
     value: Mapped[float] = mapped_column(Float)
     comment: Mapped[str] = mapped_column(Text, default="")
     point: Mapped[MeasurementPoint] = relationship(back_populates="readings")
+
+
+class AppMetadata(Base):
+    __tablename__ = "app_metadata"
+
+    key: Mapped[str] = mapped_column(String(255), primary_key=True)
+    value: Mapped[str] = mapped_column(Text, default="")

@@ -13,16 +13,18 @@ from sqlalchemy.orm import Session, joinedload
 
 from .auth import create_access_token, get_current_user, get_db, hash_password, require_admin, verify_password
 from .database import SessionLocal, initialize_database
-from .models import Device, MeterDefinition, MeasurementPoint, Reading, RentalObject, Renter, Site, Tenant, User
+from .models import AppMetadata, Device, MeterDefinition, MeasurementPoint, Reading, RentalObject, Renter, Site, Tenant, User
 from .modbus import poll_rental_object, poll_tenant
 from .schemas import (
     ConfigurationInput,
     LoginInput,
     MeterDefinitionCollection,
+    MeterDefinitionInput,
     PointInput,
     RentalObjectCreateInput,
     RenterCreateInput,
     RenterUpdateInput,
+    SiteInput,
     UserCreateInput,
 )
 
@@ -56,6 +58,7 @@ def _configuration(db: Session) -> dict:
                 "id": site.id,
                 "name": site.name,
                 "address": site.address,
+                "rental_object_id": site.rental_object_id,
                 "comment": site.comment,
                 "devices": [{
                     "id": device.id,
@@ -98,6 +101,7 @@ def _configuration(db: Session) -> dict:
                 "id": site.id,
                 "name": site.name,
                 "address": site.address,
+                "rental_object_id": site.rental_object_id,
                 "comment": site.comment,
                 "devices": [{
                     "id": device.id,
@@ -131,14 +135,29 @@ def _ensure_internal_tenant(db: Session) -> Tenant:
     return tenant
 
 
-def _upsert(db: Session, model, item, parent_field: str | None = None, parent_id: int | None = None):
+def _upsert(
+    db: Session,
+    model,
+    item,
+    parent_field: str | None = None,
+    parent_id: int | None = None,
+    scope: dict | None = None,
+    allow_parent_move: bool = False,
+):
+    scope = scope or {}
     instance = db.get(model, item.id) if item.id is not None else None
-    if instance is not None and parent_field and getattr(instance, parent_field) != parent_id:
-        raise HTTPException(status_code=400, detail=f"ID {item.id} gehört zu einem anderen übergeordneten Eintrag")
+    if instance is not None and not allow_parent_move:
+        expected = {**scope}
+        if parent_field:
+            expected[parent_field] = parent_id
+        for field, value in expected.items():
+            if getattr(instance, field) != value:
+                raise HTTPException(status_code=400, detail=f"ID {item.id} gehört zu einem anderen übergeordneten Eintrag")
     if instance is None:
         filters = [model.name == item.name] if hasattr(model, "name") else []
         if parent_field:
             filters.append(getattr(model, parent_field) == parent_id)
+        filters.extend(getattr(model, field) == value for field, value in scope.items())
         if filters:
             instance = db.scalar(select(model).where(*filters))
     if instance is None:
@@ -148,6 +167,7 @@ def _upsert(db: Session, model, item, parent_field: str | None = None, parent_id
         db.add(instance)
     values = item.model_dump(exclude={
         "id", "sites", "devices", "points", "register", "meter_definition", "renter_id",
+        "rental_object_id",
     })
     for key, value in values.items():
         if key == "user":
@@ -158,6 +178,26 @@ def _upsert(db: Session, model, item, parent_field: str | None = None, parent_id
     if hasattr(item, "register"):
         instance.register = item.register.model_dump()
     return instance
+
+
+def _profile_points(db: Session, key: str | None) -> list[PointInput]:
+    if not key:
+        return []
+    definition = db.scalar(select(MeterDefinition).where(MeterDefinition.key == key))
+    if definition is None:
+        return []
+    return [
+        PointInput.model_validate({**point, "id": None})
+        for point in definition.config.get("points", [])
+    ]
+
+
+def _allow_site_move(site_data: SiteInput, rental_object_id: int | None) -> bool:
+    if "rental_object_id" not in site_data.model_fields_set:
+        return False
+    if site_data.rental_object_id != rental_object_id:
+        raise HTTPException(status_code=400, detail="Die Mietobjekt-Zuordnung einer Messstelle ist widersprüchlich")
+    return True
 
 
 def import_configuration(db: Session, config: ConfigurationInput) -> None:
@@ -172,52 +212,43 @@ def import_configuration(db: Session, config: ConfigurationInput) -> None:
         tenant.user_id = user_id
         db.flush()
         for site_data in tenant_data.sites:
-            site = _upsert(db, Site, site_data, "tenant_id", tenant.id)
+            allow_move = _allow_site_move(site_data, None)
+            site = _upsert(
+                db, Site, site_data, "tenant_id", tenant.id,
+                scope={"rental_object_id": None}, allow_parent_move=allow_move,
+            )
+            site.rental_object_id = None
             db.flush()
             for device_data in site_data.devices:
                 device = _upsert(db, Device, device_data, "site_id", site.id)
                 device.meter_definition_id = _meter_definition_id(db, device_data.meter_definition)
                 db.flush()
-                point_data_list = device_data.points
-                if not point_data_list and device_data.meter_definition:
-                    definition = db.scalar(select(MeterDefinition).where(
-                        MeterDefinition.key == device_data.meter_definition
-                    ))
-                    if definition is not None:
-                        point_data_list = [
-                            PointInput.model_validate(point)
-                            for point in definition.config.get("points", [])
-                        ]
+                point_data_list = device_data.points or _profile_points(db, device_data.meter_definition)
                 for point_data in point_data_list:
                     _upsert(db, MeasurementPoint, point_data, "device_id", device.id)
     internal_tenant = None
     for object_data in config.rental_objects:
         if db.get(Renter, object_data.renter_id) is None:
             raise HTTPException(status_code=400, detail=f"Mieter-ID {object_data.renter_id} existiert nicht")
-        rental_object = _upsert(db, RentalObject, object_data)
+        rental_object = _upsert(db, RentalObject, object_data, scope={"renter_id": object_data.renter_id})
         rental_object.renter_id = object_data.renter_id
         db.flush()
         if object_data.sites:
             if internal_tenant is None:
                 internal_tenant = _ensure_internal_tenant(db)
             for site_data in object_data.sites:
-                site = _upsert(db, Site, site_data, "tenant_id", internal_tenant.id)
+                allow_move = _allow_site_move(site_data, rental_object.id)
+                site = _upsert(
+                    db, Site, site_data, "tenant_id", internal_tenant.id,
+                    scope={"rental_object_id": rental_object.id}, allow_parent_move=allow_move,
+                )
                 site.rental_object_id = rental_object.id
                 db.flush()
                 for device_data in site_data.devices:
                     device = _upsert(db, Device, device_data, "site_id", site.id)
                     device.meter_definition_id = _meter_definition_id(db, device_data.meter_definition)
                     db.flush()
-                    point_data_list = device_data.points
-                    if not point_data_list and device_data.meter_definition:
-                        definition = db.scalar(select(MeterDefinition).where(
-                            MeterDefinition.key == device_data.meter_definition
-                        ))
-                        if definition is not None:
-                            point_data_list = [
-                                PointInput.model_validate(point)
-                                for point in definition.config.get("points", [])
-                            ]
+                    point_data_list = device_data.points or _profile_points(db, device_data.meter_definition)
                     for point_data in point_data_list:
                         _upsert(db, MeasurementPoint, point_data, "device_id", device.id)
     db.commit()
@@ -234,8 +265,13 @@ def _meter_definition_id(db: Session, key: str | None) -> int | None:
 
 def _seed_meter_definitions() -> None:
     fixture_dir = Path(__file__).resolve().parents[2] / "config" / "meter-devices"
+    if not fixture_dir.is_dir():
+        return
     with SessionLocal() as db:
         for path in sorted(fixture_dir.glob("*.json")):
+            marker_key = f"meter_definition_file:{path.name}"
+            if db.get(AppMetadata, marker_key) is not None:
+                continue
             payload = MeterDefinitionCollection.model_validate({
                 "definitions": [json.loads(path.read_text(encoding="utf-8"))]
             })
@@ -249,6 +285,7 @@ def _seed_meter_definitions() -> None:
                         model=definition.model,
                         config=definition.config.model_dump(),
                     ))
+            db.add(AppMetadata(key=marker_key, value="seeded"))
         db.commit()
 
 
@@ -300,7 +337,7 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=os.getenv("CORS_ORIGINS", "http://localhost:5173").split(","),
     allow_credentials=False,
-    allow_methods=["GET", "POST", "PUT", "OPTIONS"],
+    allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
     allow_headers=["Authorization", "Content-Type"],
 )
 
@@ -341,17 +378,15 @@ def list_tenants(user: User = Depends(get_current_user), db: Session = Depends(g
 
 @app.get("/api/rental-objects")
 def list_rental_objects(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    query = select(RentalObject).join(Renter).order_by(RentalObject.name)
+    query = (
+        select(RentalObject)
+        .join(Renter)
+        .options(joinedload(RentalObject.renter))
+        .order_by(RentalObject.name)
+    )
     if user.role != "admin":
         query = query.where(Renter.user_id == user.id)
-    return [{
-        "id": item.id,
-        "name": item.name,
-        "interval_minutes": item.interval_minutes,
-        "renter_id": item.renter_id,
-        "renter": f"{item.renter.first_name} {item.renter.last_name}",
-        "location": item.location,
-    } for item in db.scalars(query)]
+    return [_rental_object_payload(item) for item in db.scalars(query)]
 
 
 @app.post("/api/rental-objects", status_code=201)
@@ -398,8 +433,6 @@ def delete_rental_object(
     item = db.get(RentalObject, rental_object_id)
     if item is None:
         raise HTTPException(status_code=404, detail="Mietobjekt nicht gefunden")
-    for site in item.sites:
-        site.rental_object_id = None
     db.delete(item)
     db.commit()
 
@@ -514,6 +547,18 @@ def list_meter_definitions(_admin: User = Depends(require_admin), db: Session = 
     return {"definitions": [_meter_definition_payload(item) for item in definitions]}
 
 
+def _save_meter_definition(db: Session, entry: MeterDefinitionInput) -> MeterDefinition:
+    item = db.scalar(select(MeterDefinition).where(MeterDefinition.key == entry.key))
+    if item is None:
+        item = MeterDefinition(key=entry.key, name=entry.name, config={})
+        db.add(item)
+    item.name = entry.name
+    item.manufacturer = entry.manufacturer
+    item.model = entry.model
+    item.config = entry.config.model_dump()
+    return item
+
+
 @app.put("/api/meter-definitions")
 def save_meter_definitions(
     data: MeterDefinitionCollection,
@@ -521,16 +566,52 @@ def save_meter_definitions(
     db: Session = Depends(get_db),
 ):
     for entry in data.definitions:
-        item = db.scalar(select(MeterDefinition).where(MeterDefinition.key == entry.key))
-        if item is None:
-            item = MeterDefinition(key=entry.key, name=entry.name, config={})
-            db.add(item)
-        item.name = entry.name
-        item.manufacturer = entry.manufacturer
-        item.model = entry.model
-        item.config = entry.config.model_dump()
+        _save_meter_definition(db, entry)
     db.commit()
     return list_meter_definitions(_admin, db)
+
+
+@app.get("/api/meter-definitions/{key}")
+def get_meter_definition(
+    key: str,
+    _admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    item = db.scalar(select(MeterDefinition).where(MeterDefinition.key == key))
+    if item is None:
+        raise HTTPException(status_code=404, detail="Geräteprofil nicht gefunden")
+    return _meter_definition_payload(item)
+
+
+@app.put("/api/meter-definitions/{key}")
+def save_meter_definition(
+    key: str,
+    data: MeterDefinitionInput,
+    _admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    if data.key != key:
+        raise HTTPException(status_code=400, detail="Der Profil-Schlüssel muss zur URL passen")
+    item = _save_meter_definition(db, data)
+    db.commit()
+    db.refresh(item)
+    return _meter_definition_payload(item)
+
+
+@app.delete("/api/meter-definitions/{key}", status_code=204)
+def delete_meter_definition(
+    key: str,
+    _admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    item = db.scalar(select(MeterDefinition).where(MeterDefinition.key == key))
+    if item is None:
+        raise HTTPException(status_code=404, detail="Geräteprofil nicht gefunden")
+    devices = db.scalars(select(Device).where(Device.meter_definition_id == item.id)).all()
+    for device in devices:
+        device.meter_definition_id = None
+    db.delete(item)
+    db.commit()
 
 
 @app.get("/api/configuration")
@@ -599,6 +680,10 @@ def list_readings(
     if rental_object_id is not None:
         query = query.where(RentalObject.id == rental_object_id)
     if since is not None:
+        if since.tzinfo is not None:
+            since = since.astimezone(timezone.utc)
+            if db.bind.dialect.name == "sqlite":
+                since = since.replace(tzinfo=None)
         query = query.where(Reading.timestamp >= since)
     rows = db.execute(query.order_by(Reading.timestamp.desc()).limit(limit)).all()
     return [{

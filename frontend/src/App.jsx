@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Activity, ArrowDownToLine, ArrowUpFromLine, Building2, CircleHelp, LogOut,
   Menu, Plus, RefreshCw, ShieldCheck, Users, X, Zap,
@@ -7,8 +7,17 @@ import {
   CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis,
 } from "recharts";
 import { api, dateTime, getToken, saveToken } from "./api.js";
+import { MeterDefinitionManagement, RentalObjectManagement, RenterManagement } from "./Management.jsx";
 
 const colors = ["#287d69", "#e7a14b", "#6687d8", "#c66d82", "#8d72bd", "#54a5a2"];
+const pageTitles = {
+  dashboard: "Verbrauchsdaten",
+  settings: "Konfiguration",
+  "rental-objects": "Mietobjekte",
+  renters: "Mieter",
+  "meter-definitions": "Geräteprofile",
+  users: "Benutzer",
+};
 
 function Login({ onLogin }) {
   const [username, setUsername] = useState("");
@@ -104,6 +113,18 @@ function App() {
             onClick={() => { setPage("settings"); setMobileNav(false); }}>
             <Building2 size={18} /> Konfiguration
           </button>
+          <button className={`nav-link ${page === "rental-objects" ? "nav-active" : ""}`}
+            onClick={() => { setPage("rental-objects"); setMobileNav(false); }}>
+            <Building2 size={18} /> Mietobjekte
+          </button>
+          <button className={`nav-link ${page === "renters" ? "nav-active" : ""}`}
+            onClick={() => { setPage("renters"); setMobileNav(false); }}>
+            <Users size={18} /> Mieter
+          </button>
+          <button className={`nav-link ${page === "meter-definitions" ? "nav-active" : ""}`}
+            onClick={() => { setPage("meter-definitions"); setMobileNav(false); }}>
+            <ShieldCheck size={18} /> Geräteprofile
+          </button>
           <button className={`nav-link ${page === "users" ? "nav-active" : ""}`}
             onClick={() => { setPage("users"); setMobileNav(false); }}>
             <Users size={18} /> Benutzer
@@ -125,13 +146,16 @@ function App() {
       <main className="main-area">
         <header className="topbar">
           <button className="icon-button mobile-menu" onClick={() => setMobileNav(true)} aria-label="Menü öffnen"><Menu /></button>
-          <div className="breadcrumb">Mieterstrom <span>/</span> {page === "dashboard" ? "Verbrauchsdaten" : page === "settings" ? "Konfiguration" : "Benutzer"}</div>
+          <div className="breadcrumb">Mieterstrom <span>/</span> {pageTitles[page] || "Verbrauchsdaten"}</div>
           <div className="topbar-user"><span>{user.username}</span><div className="avatar">{user.username.slice(0, 1).toUpperCase()}</div></div>
         </header>
         <section className="page-content">
           {error && <div className="notice notice-error mb-5">{error}<button onClick={() => setError("")}><X size={15} /></button></div>}
           {page === "dashboard" && <Dashboard user={user} onError={setError} />}
           {page === "settings" && <Configuration onError={setError} />}
+          {page === "rental-objects" && <RentalObjectManagement onError={setError} />}
+          {page === "renters" && <RenterManagement onError={setError} />}
+          {page === "meter-definitions" && <MeterDefinitionManagement onError={setError} />}
           {page === "users" && <UserManagement onError={setError} />}
         </section>
       </main>
@@ -144,28 +168,41 @@ function Dashboard({ user, onError }) {
   const [tenantId, setTenantId] = useState("");
   const [readings, setReadings] = useState([]);
   const [loading, setLoading] = useState(true);
+  const requestSequence = useRef(0);
+  const selectedKeyRef = useRef("");
 
   const load = useCallback(async () => {
+    const requestId = ++requestSequence.current;
     setLoading(true);
     try {
-      const available = await api("/tenants");
+      const [legacyTenants, rentalObjects] = await Promise.all([api("/tenants"), api("/rental-objects")]);
+      if (requestId !== requestSequence.current) return;
+      const available = [
+        ...legacyTenants.map((item) => ({ ...item, key: `tenant:${item.id}`, kind: "tenant" })),
+        ...rentalObjects.map((item) => ({ ...item, key: `rental-object:${item.id}`, kind: "rental_object" })),
+      ];
+      const chosen = selectedKeyRef.current && available.some((item) => item.key === selectedKeyRef.current)
+        ? selectedKeyRef.current : (available[0]?.key || "");
+      selectedKeyRef.current = chosen;
       setTenants(available);
-      const chosen = tenantId && available.some((tenant) => String(tenant.id) === String(tenantId))
-        ? String(tenantId) : (available[0] ? String(available[0].id) : "");
       setTenantId(chosen);
       if (!chosen) {
         setReadings([]);
         return;
       }
+      const selected = available.find((item) => item.key === chosen);
       const since = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
-      const query = new URLSearchParams({ tenant_id: chosen, since, limit: "3000" });
-      setReadings(await api(`/readings?${query}`));
+      const query = new URLSearchParams({ since, limit: "3000" });
+      if (selected.kind === "tenant") query.set("tenant_id", String(selected.id));
+      else query.set("rental_object_id", String(selected.id));
+      const nextReadings = await api(`/readings?${query}`);
+      if (requestId === requestSequence.current) setReadings(nextReadings);
     } catch (reason) {
-      onError(reason.message);
+      if (requestId === requestSequence.current) onError(reason.message);
     } finally {
-      setLoading(false);
+      if (requestId === requestSequence.current) setLoading(false);
     }
-  }, [onError, tenantId]);
+  }, [onError]);
 
   useEffect(() => { load(); }, [load]);
 
@@ -189,7 +226,7 @@ function Dashboard({ user, onError }) {
     return { data: [...grouped.values()], pointNames };
   }, [readings]);
 
-  const selectedTenant = tenants.find((tenant) => String(tenant.id) === String(tenantId));
+  const selectedTenant = tenants.find((tenant) => tenant.key === tenantId);
   const newest = readings[0];
 
   return (
@@ -200,12 +237,17 @@ function Dashboard({ user, onError }) {
         <button className="button button-secondary" onClick={load} disabled={loading}><RefreshCw size={16} className={loading ? "animate-spin" : ""} /> Aktualisieren</button>
       </div>
       {!tenants.length && !loading ? (
-        <div className="empty-state"><div className="empty-icon"><Building2 /></div><h2>Noch keine Messstelle zugeordnet</h2><p>Bitte wenden Sie sich an die Administration.</p></div>
+        <div className="empty-state"><div className="empty-icon"><Building2 /></div><h2>Noch kein Mietobjekt oder Mieter zugeordnet</h2><p>Bitte wenden Sie sich an die Administration.</p></div>
       ) : <>
         <div className="dashboard-toolbar">
-          <label className="field-label compact-label">Mieter
-            <select value={tenantId} onChange={(event) => { setTenantId(event.target.value); }}>
-              {tenants.map((tenant) => <option value={tenant.id} key={tenant.id}>{tenant.name}</option>)}
+          <label className="field-label compact-label">Mieter / Mietobjekt
+            <select value={tenantId} onChange={(event) => {
+                const key = event.target.value;
+                selectedKeyRef.current = key;
+                setTenantId(key);
+                load();
+              }}>
+              {tenants.map((tenant) => <option value={tenant.key} key={tenant.key}>{tenant.name}{tenant.kind === "rental_object" ? " (Mietobjekt)" : ""}</option>)}
             </select>
           </label>
           <span className="refresh-note">{selectedTenant ? `Abfrageintervall: alle ${selectedTenant.interval_minutes} Minuten` : ""}</span>
@@ -304,9 +346,17 @@ function Configuration({ onError }) {
   const counts = useMemo(() => {
     try {
       const cfg = JSON.parse(text);
-      const sites = cfg.tenants?.flatMap((t) => t.sites || []) || [];
-      const devices = sites.flatMap((s) => s.devices || []);
-      return { tenants: cfg.tenants?.length || 0, sites: sites.length, devices: devices.length, points: devices.flatMap((d) => d.points || []).length };
+      const tenantSites = cfg.tenants?.flatMap((t) => t.sites || []) || [];
+      const objectSites = cfg.rental_objects?.flatMap((object) => object.sites || []) || [];
+      const sites = [...tenantSites, ...objectSites];
+      const devices = sites.flatMap((site) => site.devices || []);
+      return {
+        tenants: cfg.tenants?.length || 0,
+        rentalObjects: cfg.rental_objects?.length || 0,
+        sites: sites.length,
+        devices: devices.length,
+        points: devices.flatMap((device) => device.points || []).length,
+      };
     } catch { return null; }
   }, [text]);
 
@@ -317,7 +367,7 @@ function Configuration({ onError }) {
         <button className="button button-secondary" onClick={download}><ArrowDownToLine size={16} /> Export</button></div>
     </div>
     <div className="stats-grid compact-stats">
-      {[["Mieter", counts?.tenants], ["Messstellen", counts?.sites], ["Geräte", counts?.devices], ["Messpunkte", counts?.points]].map(([label, value]) =>
+      {[["Mieter", counts?.tenants], ["Mietobjekte", counts?.rentalObjects], ["Geräte", counts?.devices], ["Messpunkte", counts?.points]].map(([label, value]) =>
         <div className="mini-stat" key={label}><span>{label}</span><strong>{value ?? "—"}</strong></div>)}
     </div>
     <div className="panel editor-panel">
@@ -330,7 +380,7 @@ function Configuration({ onError }) {
       </div>
       {notice && <p className={`notice ${notice.includes("gespeichert") || notice.includes("geladen") ? "notice-success" : "notice-error"} mt-4`}>{notice}</p>}
     </div>
-    <div className="info-card"><CircleHelp size={19} /><div><strong>Registeradressen prüfen</strong><p>Die Beispielkonfiguration enthält Platzhalter. Registeradresse, Datentyp, Funktion und Skalierung müssen zum jeweiligen Zählerhandbuch passen. Ein vorhandener Benutzer kann über das Feld <code>user</code> einem Mieter zugeordnet werden.</p></div></div>
+    <div className="info-card"><CircleHelp size={19} /><div><strong>Registeradressen prüfen</strong><p>Die Beispielkonfiguration enthält Platzhalter. Registeradresse, Datentyp, Funktion und Skalierung müssen zum jeweiligen Zählerhandbuch passen. Mietobjekte und ihre Mieter werden unter „Mietobjekte“ und „Mieter“ verwaltet; Messstellen und Geräte werden hier als JSON zugeordnet.</p></div></div>
     <div className="panel user-list-panel"><div className="panel-heading"><div><h2>Bestehende Benutzer</h2><p>Benutzername im Feld <code>user</code> einem Mieter zuordnen.</p></div><span className="count-pill">{users.length}</span></div>
       <div className="user-chips">{users.map((item) => <span className="user-chip" key={item.id}><span className="user-chip-dot" />{item.username}</span>)}</div>
     </div>
@@ -363,11 +413,11 @@ function UserManagement({ onError }) {
 
   return <>
     <div className="page-heading"><div><p className="eyebrow">ZUGRIFFSVERWALTUNG</p><h1>Benutzer</h1>
-      <p className="text-muted">Lesezugänge für Mieter anlegen und deren Datenzugriff zuweisen.</p></div>
+      <p className="text-muted">Allgemeine Lesezugänge verwalten. Mieter mit eigenem Zugang werden unter „Mieter“ angelegt.</p></div>
       <span className="role-pill"><ShieldCheck size={15} /> Adminbereich</span></div>
     <div className="user-admin-grid">
       <form className="panel create-user-panel" onSubmit={create}>
-        <div className="panel-heading"><div><h2>Neuen Lesezugang anlegen</h2><p>Der Zugang kann anschließend in der JSON-Konfiguration einem Mieter zugewiesen werden.</p></div><div className="panel-icon"><Plus size={18} /></div></div>
+        <div className="panel-heading"><div><h2>Neuen Lesezugang anlegen</h2><p>Für alte Mieter-Konfigurationen kann der Zugang über das Feld <code>user</code> zugeordnet werden.</p></div><div className="panel-icon"><Plus size={18} /></div></div>
         <label className="field-label">Benutzername<input required minLength={3} maxLength={64} pattern="[a-zA-Z0-9_.@-]+" value={username} onChange={(event) => setUsername(event.target.value)} /></label>
         <label className="field-label mt-4">Passwort<input required type="password" minLength={12} value={password} onChange={(event) => setPassword(event.target.value)} /><span className="field-help">Mindestens 12 Zeichen</span></label>
         <div className="user-form-footer">{notice && <p className={`notice ${notice.includes("angelegt") ? "notice-success" : "notice-error"}`}>{notice}</p>}
@@ -379,7 +429,7 @@ function UserManagement({ onError }) {
           <div className="avatar">{item.username.slice(0, 1).toUpperCase()}</div><div className="user-row-name">{item.username}<span>{item.is_active ? "Aktiv" : "Deaktiviert"}</span></div>
           <span className={`role-tag ${item.role === "admin" ? "role-admin" : ""}`}>{item.role === "admin" ? "Admin" : "Lesezugang"}</span>
         </div>)}</div>
-        <p className="field-help mt-4">Admins können alle Mieter sehen. Lesezugänge sehen nur den ihnen in der Konfiguration zugeordneten Mieter.</p>
+        <p className="field-help mt-4">Admins können alle Daten sehen. Lesezugänge sehen nur ihre zugeordneten Mieter und Mietobjekte.</p>
       </div>
     </div>
   </>;

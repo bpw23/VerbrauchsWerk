@@ -9,6 +9,18 @@ export function saveToken(token) {
   else localStorage.removeItem("mieterstrom-token");
 }
 
+function responseError(payload, status) {
+  const detail = payload?.detail;
+  if (typeof detail === "string") return detail;
+  if (Array.isArray(detail)) {
+    return detail.map((error) => {
+      const location = error.loc?.filter((part) => part !== "body").join(".");
+      return `${location ? `${location}: ` : ""}${error.msg || "Ungültige Eingabe"}`;
+    }).join("; ");
+  }
+  return `Anfrage fehlgeschlagen (${status})`;
+}
+
 export async function api(path, options = {}) {
   const headers = new Headers(options.headers || {});
   const token = getToken();
@@ -20,7 +32,7 @@ export async function api(path, options = {}) {
   const payload = await response.json().catch(() => null);
   if (!response.ok) {
     if (response.status === 401) saveToken(null);
-    throw new Error(payload?.detail || `Anfrage fehlgeschlagen (${response.status})`);
+    throw new Error(responseError(payload, response.status));
   }
   return payload;
 }
