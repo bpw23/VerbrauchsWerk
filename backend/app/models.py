@@ -20,6 +20,49 @@ class User(Base):
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
 
 
+class Renter(Base):
+    __tablename__ = "renters"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    first_name: Mapped[str] = mapped_column(String(120))
+    last_name: Mapped[str] = mapped_column(String(120), index=True)
+    street: Mapped[str] = mapped_column(String(255), default="")
+    city: Mapped[str] = mapped_column(String(120), default="")
+    postal_code: Mapped[str] = mapped_column(String(20), default="")
+    email: Mapped[str] = mapped_column(String(255), default="")
+    phone: Mapped[str] = mapped_column(String(80), default="")
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"), unique=True)
+    user: Mapped[User] = relationship()
+    rental_objects: Mapped[list["RentalObject"]] = relationship(back_populates="renter")
+
+
+class RentalObject(Base):
+    __tablename__ = "rental_objects"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(160), index=True)
+    location: Mapped[str] = mapped_column(String(120), default="")
+    street: Mapped[str] = mapped_column(String(255), default="")
+    floor: Mapped[str] = mapped_column(String(80), default="")
+    level: Mapped[str] = mapped_column(String(80), default="")
+    renter_id: Mapped[int] = mapped_column(ForeignKey("renters.id", ondelete="RESTRICT"), index=True)
+    interval_minutes: Mapped[int] = mapped_column(Integer, default=15)
+    last_polled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    renter: Mapped[Renter] = relationship(back_populates="rental_objects")
+    sites: Mapped[list["Site"]] = relationship(back_populates="rental_object")
+
+
+class MeterDefinition(Base):
+    __tablename__ = "meter_definitions"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    key: Mapped[str] = mapped_column(String(100), unique=True, index=True)
+    name: Mapped[str] = mapped_column(String(160))
+    manufacturer: Mapped[str] = mapped_column(String(120), default="")
+    model: Mapped[str] = mapped_column(String(120), default="")
+    config: Mapped[dict] = mapped_column(JSON)
+
+
 class Tenant(Base):
     __tablename__ = "tenants"
 
@@ -42,6 +85,10 @@ class Site(Base):
     address: Mapped[str] = mapped_column(String(255), default="")
     comment: Mapped[str] = mapped_column(Text, default="")
     tenant: Mapped[Tenant] = relationship(back_populates="sites")
+    rental_object_id: Mapped[int | None] = mapped_column(
+        ForeignKey("rental_objects.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    rental_object: Mapped[RentalObject | None] = relationship(back_populates="sites")
     devices: Mapped[list["Device"]] = relationship(back_populates="site", cascade="all, delete-orphan")
 
 
@@ -54,9 +101,13 @@ class Device(Base):
     host: Mapped[str] = mapped_column(String(255))
     port: Mapped[int] = mapped_column(Integer, default=502)
     unit_id: Mapped[int] = mapped_column(Integer, default=1)
+    meter_definition_id: Mapped[int | None] = mapped_column(
+        ForeignKey("meter_definitions.id", ondelete="SET NULL"), nullable=True, index=True
+    )
     enabled: Mapped[bool] = mapped_column(Boolean, default=True)
     comment: Mapped[str] = mapped_column(Text, default="")
     site: Mapped[Site] = relationship(back_populates="devices")
+    meter_definition: Mapped[MeterDefinition | None] = relationship()
     points: Mapped[list["MeasurementPoint"]] = relationship(
         back_populates="device", cascade="all, delete-orphan"
     )

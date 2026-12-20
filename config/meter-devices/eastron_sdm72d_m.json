@@ -1,0 +1,78 @@
+{
+  "key": "eastron_sdm72d_m",
+  "name": "Eastron SDM72D-M",
+  "manufacturer": "Eastron",
+  "model": "SDM72D-M",
+  "config": {
+    "schema_version": 1,
+    "protocol": "modbus_tcp",
+    "description": "SDM72D-M Modbus protocol V1.0; input registers (FC04), IEEE-754 float32 in two registers.",
+    "documentation_url": "https://vcx.com.pl/media/wysiwyg/produkt/Instrukcje/SDM_72_DM_-_Modbus_Communication_Protocol_PL_EN.pdf",
+    "defaults": {
+      "port": 502,
+      "unit_id": 1
+    },
+    "points": [
+      {
+        "name": "Spannung L1-N",
+        "register": {
+          "address": 0,
+          "function": "input",
+          "data_type": "float32",
+          "endian": "big",
+          "word_order": "big",
+          "scale": 1,
+          "offset": 0
+        },
+        "unit": "V",
+        "comment": "Input-Register 30001 (PDU-Adresse 0x0000)",
+        "enabled": true
+      },
+      {
+        "name": "Strom L1",
+        "register": {
+          "address": 6,
+          "function": "input",
+          "data_type": "float32",
+          "endian": "big",
+          "word_order": "big",
+          "scale": 1,
+          "offset": 0
+        },
+        "unit": "A",
+        "comment": "Input-Register 30007 (PDU-Adresse 0x0006)",
+        "enabled": true
+      },
+      {
+        "name": "Wirkleistung gesamt",
+        "register": {
+          "address": 52,
+          "function": "input",
+          "data_type": "float32",
+          "endian": "big",
+          "word_order": "big",
+          "scale": 1,
+          "offset": 0
+        },
+        "unit": "W",
+        "comment": "Input-Register 30053 (PDU-Adresse 0x0034)",
+        "enabled": true
+      },
+      {
+        "name": "Wirkenergie Bezug",
+        "register": {
+          "address": 72,
+          "function": "input",
+          "data_type": "float32",
+          "endian": "big",
+          "word_order": "big",
+          "scale": 1,
+          "offset": 0
+        },
+        "unit": "kWh",
+        "comment": "Input-Register 30073 (PDU-Adresse 0x0048)",
+        "enabled": true
+      }
+    ]
+  }
+}

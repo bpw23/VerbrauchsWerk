@@ -6,7 +6,7 @@ import re
 from sqlalchemy import select
 
 from .auth import hash_password
-from .database import Base, SessionLocal, engine
+from .database import SessionLocal, initialize_database
 from .models import User
 
 
@@ -17,7 +17,7 @@ def create_admin():
         raise SystemExit("Der Benutzername muss 3 bis 64 gültige Zeichen enthalten.")
     if len(password) < 12:
         raise SystemExit("Das Passwort muss mindestens 12 Zeichen lang sein.")
-    Base.metadata.create_all(bind=engine)
+    initialize_database()
     with SessionLocal() as db:
         existing = db.scalar(select(User).where(User.username == username))
         if existing:
