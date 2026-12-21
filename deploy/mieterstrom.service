@@ -1,5 +1,5 @@
 [Unit]
-Description=Mieterstrom Modbus TCP backend
+Description=VerbrauchsWerk Modbus TCP backend
 After=network.target
 
 [Service]

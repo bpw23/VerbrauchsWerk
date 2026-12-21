@@ -31,7 +31,7 @@ def create_admin():
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Mieterstrom Verwaltungswerkzeuge")
+    parser = argparse.ArgumentParser(description="VerbrauchsWerk Verwaltungswerkzeuge")
     parser.add_argument("command", choices=["create-admin"])
     args = parser.parse_args()
     if args.command == "create-admin":

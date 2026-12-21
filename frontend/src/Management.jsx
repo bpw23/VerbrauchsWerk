@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Pencil, Plus, Trash2 } from "lucide-react";
+import { Pencil, Plus, Trash2, X } from "lucide-react";
 import { api } from "./api.js";
 
 function todayInputValue() {
@@ -46,10 +46,31 @@ export function PageHeading({ eyebrow, title, description, children }) {
   </div>;
 }
 
+export function Modal({ title, description, onClose, children, wide = false }) {
+  useEffect(() => {
+    function closeOnEscape(event) {
+      if (event.key === "Escape") onClose();
+    }
+    document.addEventListener("keydown", closeOnEscape);
+    return () => document.removeEventListener("keydown", closeOnEscape);
+  }, [onClose]);
+
+  return <div className="modal-backdrop" onMouseDown={(event) => {
+    if (event.target === event.currentTarget) onClose();
+  }}>
+    <div className={`modal-card ${wide ? "modal-card-wide" : ""}`} role="dialog" aria-modal="true" aria-label={title}>
+      <div className="panel-heading"><div><h2>{title}</h2>{description && <p>{description}</p>}</div>
+        <button type="button" className="icon-button" aria-label="Dialog schließen" onClick={onClose}><X size={18} /></button></div>
+      {children}
+    </div>
+  </div>;
+}
+
 export function RenterManagement({ onError }) {
   const [items, setItems] = useState([]);
   const [form, setForm] = useState({ ...emptyRenter });
   const [editingId, setEditingId] = useState(null);
+  const [formOpen, setFormOpen] = useState(false);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
@@ -74,6 +95,14 @@ export function RenterManagement({ onError }) {
   function reset() {
     setEditingId(null);
     setForm({ ...emptyRenter });
+    setFormOpen(false);
+  }
+
+  function openCreate() {
+    setEditingId(null);
+    setForm({ ...emptyRenter });
+    setNotice("");
+    setFormOpen(true);
   }
 
   function edit(item) {
@@ -86,6 +115,7 @@ export function RenterManagement({ onError }) {
       move_out_date: item.move_out_date || "",
     });
     setNotice("");
+    setFormOpen(true);
   }
 
   async function submit(event) {
@@ -143,11 +173,9 @@ export function RenterManagement({ onError }) {
   return <>
     <PageHeading eyebrow="MIETER VERWALTEN" title="Mieter"
       description="Personendaten und zugehörige Lesezugänge werden in der Datenbank gespeichert." />
-    <div className="management-layout">
+    <div className="management-layout single-column">
+      {formOpen && <Modal title={editingId ? "Mieter bearbeiten" : "Neuen Mieter anlegen"} description={editingId ? "Passwort nur ausfüllen, wenn es geändert werden soll." : "Der Benutzername ist zugleich der Lesezugang."} onClose={reset} wide>
       <form className="panel management-form" onSubmit={submit}>
-        <div className="panel-heading"><div><h2>{editingId ? "Mieter bearbeiten" : "Neuen Mieter anlegen"}</h2>
-          <p>{editingId ? "Passwort nur ausfüllen, wenn es geändert werden soll." : "Der Benutzername ist zugleich der Lesezugang."}</p></div>
-          <span className="panel-icon"><Plus size={18} /></span></div>
         <div className="form-grid">
           <label className="field-label">Vorname<input required maxLength={120} value={form.first_name} onChange={(event) => update("first_name", event.target.value)} /></label>
           <label className="field-label">Nachname<input required maxLength={120} value={form.last_name} onChange={(event) => update("last_name", event.target.value)} /></label>
@@ -166,9 +194,9 @@ export function RenterManagement({ onError }) {
           <button className="button button-primary" disabled={busy}>{busy ? "Wird gespeichert…" : editingId ? "Änderungen speichern" : "Mieter anlegen"}</button>
         </div>
         <Notice text={notice} kind={noticeKind} />
-      </form>
+      </form></Modal>}
       <div className="panel management-list-panel">
-        <div className="panel-heading"><div><h2>Vorhandene Mieter</h2><p>Mieter und ihre Lesezugänge werden verwaltet.</p></div><span className="count-pill">{items.length}</span></div>
+        <div className="panel-heading"><div><h2>Vorhandene Mieter</h2><p>Mieter und ihre Lesezugänge werden verwaltet.</p></div><div className="heading-actions"><span className="count-pill">{items.length}</span><button type="button" className="button button-primary" onClick={openCreate}><Plus size={16} /> Neuer Mieter</button></div></div>
         {loading ? <div className="table-empty">Mieter werden geladen…</div> : <div className="management-list">
           {items.map((item) => <div className="management-row" key={item.id}>
             <div><strong>{item.first_name} {item.last_name}</strong><span>{item.username || "Kein primärer Lesezugang"} · {item.city || "Ort nicht angegeben"}</span>
@@ -178,6 +206,7 @@ export function RenterManagement({ onError }) {
           </div>)}
           {!items.length && <div className="table-empty">Noch keine Mieter angelegt.</div>}
         </div>}
+        {!formOpen && <Notice text={notice} kind={noticeKind} />}
       </div>
     </div>
   </>;
@@ -189,6 +218,7 @@ export function RentalObjectManagement({ onError }) {
   const [meters, setMeters] = useState([]);
   const [form, setForm] = useState({ ...emptyRentalObject });
   const [editingId, setEditingId] = useState(null);
+  const [formOpen, setFormOpen] = useState(false);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
@@ -218,12 +248,21 @@ export function RentalObjectManagement({ onError }) {
   function reset() {
     setEditingId(null);
     setForm({ ...emptyRentalObject });
+    setFormOpen(false);
+  }
+
+  function openCreate() {
+    setEditingId(null);
+    setForm({ ...emptyRentalObject });
+    setNotice("");
+    setFormOpen(true);
   }
 
   function edit(item) {
     setEditingId(item.id);
     setForm({ ...item, renter_id: item.renter_id ? String(item.renter_id) : "", meter_ids: item.meter_ids || [] });
     setNotice("");
+    setFormOpen(true);
   }
 
   async function submit(event) {
@@ -276,10 +315,9 @@ export function RentalObjectManagement({ onError }) {
       description="Ort, Flur, Etage und der zugeordnete Mieter bilden die Basis für die Messwerterfassung.">
       <span className="role-pill">Adminbereich</span>
     </PageHeading>
-    <div className="management-layout">
+    <div className="management-layout single-column">
+      {formOpen && <Modal title={editingId ? "Mietobjekt bearbeiten" : "Neues Mietobjekt"} description="Optional kann ein Mieter zugeordnet werden; dieser sieht nur die Werte dieses Objekts." onClose={reset} wide>
       <form className="panel management-form" onSubmit={submit}>
-        <div className="panel-heading"><div><h2>{editingId ? "Mietobjekt bearbeiten" : "Neues Mietobjekt"}</h2>
-          <p>Optional kann ein Mieter zugeordnet werden; dieser sieht nur die Werte dieses Objekts.</p></div><span className="panel-icon"><Plus size={18} /></span></div>
         <div className="form-grid">
           <label className="field-label form-span-2">Name<input required maxLength={160} value={form.name} onChange={(event) => update("name", event.target.value)} /></label>
           <label className="field-label">Ort<input maxLength={120} value={form.location} onChange={(event) => update("location", event.target.value)} /></label>
@@ -299,9 +337,9 @@ export function RentalObjectManagement({ onError }) {
           <button className="button button-primary" disabled={busy}>{busy ? "Wird gespeichert…" : editingId ? "Änderungen speichern" : "Mietobjekt anlegen"}</button>
         </div>
         <Notice text={notice} kind={noticeKind} />
-      </form>
+      </form></Modal>}
       <div className="panel management-list-panel">
-        <div className="panel-heading"><div><h2>Vorhandene Mietobjekte</h2><p>Mieter und Zähler werden direkt dem Objekt zugeordnet.</p></div><span className="count-pill">{items.length}</span></div>
+        <div className="panel-heading"><div><h2>Vorhandene Mietobjekte</h2><p>Mieter und Zähler werden direkt dem Objekt zugeordnet.</p></div><div className="heading-actions"><span className="count-pill">{items.length}</span><button type="button" className="button button-primary" onClick={openCreate}><Plus size={16} /> Neues Mietobjekt</button></div></div>
         {loading ? <div className="table-empty">Mietobjekte werden geladen…</div> : <div className="management-list">
           {items.map((item) => <div className="management-row" key={item.id}>
             <div><strong>{item.name}</strong><span>{item.renter || "Kein Mieter zugeordnet"} · {[item.location, item.street].filter(Boolean).join(", ") || "Adresse nicht angegeben"}</span>
@@ -315,6 +353,7 @@ export function RentalObjectManagement({ onError }) {
           </div>)}
           {!items.length && <div className="table-empty">Noch keine Mietobjekte angelegt.</div>}
         </div>}
+        {!formOpen && <Notice text={notice} kind={noticeKind} />}
       </div>
     </div>
   </>;

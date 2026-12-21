@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Settings2 } from "lucide-react";
+import { Settings2, Trash2 } from "lucide-react";
 import { api } from "./api.js";
 import { Notice, PageHeading } from "./Management.jsx";
 
@@ -12,12 +12,13 @@ const emptySettings = {
   issuer_phone: "",
 };
 
-export function SettingsManagement({ onError }) {
+export function SettingsManagement({ onError, onReset }) {
   const [settings, setSettings] = useState({ ...emptySettings });
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
   const [noticeKind, setNoticeKind] = useState("error");
+  const [resetBusy, setResetBusy] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -53,9 +54,35 @@ export function SettingsManagement({ onError }) {
     }
   }
 
+  async function resetDatabase() {
+    const firstConfirmation = window.confirm(
+      "Wirklich die gesamte Datenbank löschen? Alle Mieter, Zähler, Messwerte, Benutzer und Abrechnungen werden gelöscht.",
+    );
+    if (!firstConfirmation) return;
+    const secondConfirmation = window.confirm(
+      "Letzte Sicherheitsabfrage: Vor dem Löschen wird eine Sicherungskopie mit Datum erstellt. Danach muss ein neuer Administrator angelegt werden, bevor die App wieder verwendet werden kann. Fortfahren?",
+    );
+    if (!secondConfirmation) return;
+
+    setResetBusy(true);
+    setNotice("");
+    try {
+      const result = await api("/settings/reset", {
+        method: "POST",
+        body: JSON.stringify({ confirm_delete: true, confirm_backup: true }),
+      });
+      onReset(`Die Datenbank wurde vollständig zurückgesetzt. Sicherungskopie mit Datum: ${result.backup_path}. Bitte lege jetzt den neuen Administrator an.`);
+    } catch (reason) {
+      setNoticeKind("error");
+      setNotice(reason.message);
+    } finally {
+      setResetBusy(false);
+    }
+  }
+
   return <>
     <PageHeading eyebrow="VERWALTUNG" title="Einstellungen"
-      description="Zentrale Angaben für die Mieterstrom-Verwaltung." />
+      description="Zentrale Angaben für die VerbrauchsWerk-Verwaltung." />
     <form className="panel invoice-settings settings-panel" onSubmit={save}>
       <div className="panel-heading"><div><h2>Absenderadresse</h2>
         <p>Diese Adresse erscheint auf allen neu erzeugten Abrechnungen.</p></div><Settings2 size={18} /></div>
@@ -70,5 +97,11 @@ export function SettingsManagement({ onError }) {
       <div className="form-actions"><button className="button button-primary" disabled={busy || loading}>{busy ? "Speichern…" : "Absenderadresse speichern"}</button></div>
       <Notice text={notice} kind={noticeKind} />
     </form>
+    <section className="panel danger-zone">
+      <div className="panel-heading"><div><h2>Datenbank löschen</h2>
+        <p>Setzt das gesamte Programm zurück. Vorher wird automatisch eine datierte Sicherungskopie erstellt.</p></div><Trash2 size={18} /></div>
+      <p className="field-help">Alle Daten werden gelöscht. Nach dem Reset muss ein neuer Administrator angelegt werden, bevor die Anwendung wieder nutzbar ist.</p>
+      <div className="form-actions"><button type="button" className="button button-danger" disabled={resetBusy} onClick={resetDatabase}><Trash2 size={16} />{resetBusy ? "Datenbank wird gelöscht…" : "Datenbank löschen"}</button></div>
+    </section>
   </>;
 }

@@ -4,7 +4,7 @@ import {
   Copy, Pencil, Plus, RefreshCw, Trash2, X,
 } from "lucide-react";
 import { api, dateTime } from "./api.js";
-import { Notice, PageHeading } from "./Management.jsx";
+import { Modal, Notice, PageHeading } from "./Management.jsx";
 import { MeterKindIcon, meterKinds } from "./MeterKind.jsx";
 
 const dataTypes = ["uint16", "int16", "uint32", "int32", "uint64", "int64", "float32", "float64"];
@@ -457,6 +457,7 @@ function MeterManager({ onError }) {
   const [profiles, setProfiles] = useState([]);
   const [form, setForm] = useState(emptyMeter);
   const [editingId, setEditingId] = useState(null);
+  const [formOpen, setFormOpen] = useState(false);
   const [meterFilter, setMeterFilter] = useState("all");
   const [statusBusyId, setStatusBusyId] = useState(null);
   const [readingMeter, setReadingMeter] = useState(null);
@@ -495,6 +496,14 @@ function MeterManager({ onError }) {
   function reset() {
     setEditingId(null);
     setForm(emptyMeter());
+    setFormOpen(false);
+  }
+
+  function openCreate() {
+    setEditingId(null);
+    setForm(emptyMeter());
+    setNotice("");
+    setFormOpen(true);
   }
 
   function kindForProfile(key, fallback) {
@@ -518,6 +527,7 @@ function MeterManager({ onError }) {
       points: copyPoints(item.points),
     });
     setNotice("");
+    setFormOpen(true);
   }
 
   function copyMeter(item) {
@@ -542,6 +552,7 @@ function MeterManager({ onError }) {
     });
     setNoticeKind("success");
     setNotice("Konfiguration kopiert. Bitte Zählernummer eintragen und die Kopie speichern.");
+    setFormOpen(true);
   }
 
   function selectReadingMode(mode) {
@@ -642,10 +653,9 @@ function MeterManager({ onError }) {
   }
 
   return <>
-    <div className="management-layout">
+    <div className="management-layout single-column">
+    {formOpen && <Modal title={editingId ? "Zähler bearbeiten" : "Neuen Zähler anlegen"} description="Verbindung, Mietobjekt und Messpunkte über Felder konfigurieren." onClose={reset} wide>
     <form className="panel management-form" onSubmit={submit}>
-      <div className="panel-heading"><div><h2>{editingId ? "Zähler bearbeiten" : "Neuen Zähler anlegen"}</h2>
-        <p>Verbindung, Mietobjekt und Messpunkte über Felder konfigurieren.</p></div><span className="panel-icon"><Plus size={18} /></span></div>
       <div className="form-grid">
         <label className="field-label">Name<input required maxLength={160} value={form.name} onChange={(event) => update("name", event.target.value)} /></label>
         <label className="field-label">Zählernummer<input required maxLength={100} value={form.meter_number} onChange={(event) => update("meter_number", event.target.value)} /></label>
@@ -682,10 +692,10 @@ function MeterManager({ onError }) {
         <button className="button button-primary" disabled={busy}><RefreshCw size={15} className={busy ? "animate-spin" : ""} />{busy ? "Speichern…" : editingId ? "Änderungen speichern" : "Zähler anlegen"}</button>
       </div>
       <Notice text={notice} kind={noticeKind} />
-    </form>
+    </form></Modal>}
     <div className="panel management-list-panel meter-list-panel">
       <div className="meter-filter-row"><MeterFilter meters={activeMeters} value={meterFilter} onChange={setMeterFilter} /></div>
-      <div className="panel-heading"><div><h2>Vorhandene Zähler</h2><p>Aktive Zähler, Eichfristen und manuelle Messwerterfassung.</p></div><span className="count-pill">{visibleMeters.length}</span></div>
+      <div className="panel-heading"><div><h2>Vorhandene Zähler</h2><p>Aktive Zähler, Eichfristen und manuelle Messwerterfassung.</p></div><div className="heading-actions"><span className="count-pill">{visibleMeters.length}</span><button type="button" className="button button-primary" onClick={openCreate}><Plus size={16} /> Neuer Zähler</button></div></div>
       {loading ? <div className="table-empty">Zähler werden geladen…</div> : <div className="management-list">
         {visibleMeters.map((item) => <div className="management-row" key={item.id}>
           <div><strong className="meter-kind-label"><MeterKindIcon kind={item.kind} />{item.name}</strong>
@@ -720,6 +730,7 @@ function MeterManager({ onError }) {
           {!decommissionedMeters.length && <div className="table-empty">Keine ausgemusterten Zähler.</div>}
         </div>
       </div>
+      {!formOpen && <Notice text={notice} kind={noticeKind} />}
     </div>
     </div>
     {readingMeter && <ManualReadingModal

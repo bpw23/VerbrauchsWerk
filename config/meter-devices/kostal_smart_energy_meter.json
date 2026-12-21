@@ -1,0 +1,109 @@
+{
+  "key": "kostal_smart_energy_meter",
+  "name": "KOSTAL Smart Energy Meter",
+  "manufacturer": "KOSTAL",
+  "model": "Smart Energy Meter (KSEM)",
+  "config": {
+    "schema_version": 1,
+    "protocol": "modbus_tcp",
+    "kind": "strom",
+    "description": "KOSTAL Smart Energy Meter (KSEM G1/G2): interne Modbus-Register, Holding Register (FC03), Big Endian und High word first. Registermap und Firmwareversion vor Inbetriebnahme mit der KOSTAL-Dokumentation abgleichen.",
+    "documentation_url": "https://www.kostal-solar-electric.com/fileadmin/downloadcenter/kse/BA_KOSTAL_Interface_KSEM_DE.pdf",
+    "defaults": {
+      "port": 502,
+      "unit_id": 1
+    },
+    "points": [
+      {
+        "name": "Wirkleistung Bezug",
+        "register": {
+          "address": 0,
+          "function": "holding",
+          "data_type": "uint32",
+          "endian": "big",
+          "word_order": "big",
+          "scale": 0.1,
+          "offset": 0
+        },
+        "unit": "W",
+        "comment": "Active power+; OBIS 1-0:1.4.0, Skalierung 0,1 W",
+        "enabled": true
+      },
+      {
+        "name": "Wirkleistung Einspeisung",
+        "register": {
+          "address": 2,
+          "function": "holding",
+          "data_type": "uint32",
+          "endian": "big",
+          "word_order": "big",
+          "scale": 0.1,
+          "offset": 0
+        },
+        "unit": "W",
+        "comment": "Active power-; OBIS 1-0:2.4.0, Skalierung 0,1 W",
+        "enabled": true
+      },
+      {
+        "name": "Wirkenergie Bezug",
+        "register": {
+          "address": 512,
+          "function": "holding",
+          "data_type": "uint64",
+          "endian": "big",
+          "word_order": "big",
+          "scale": 0.0001,
+          "offset": 0
+        },
+        "unit": "kWh",
+        "comment": "Active energy+; OBIS 1-0:1.8.0, Skalierung 0,1 Wh = 0,0001 kWh",
+        "enabled": true
+      },
+      {
+        "name": "Wirkenergie Einspeisung",
+        "register": {
+          "address": 516,
+          "function": "holding",
+          "data_type": "uint64",
+          "endian": "big",
+          "word_order": "big",
+          "scale": 0.0001,
+          "offset": 0
+        },
+        "unit": "kWh",
+        "comment": "Active energy-; OBIS 1-0:2.8.0, Skalierung 0,1 Wh = 0,0001 kWh",
+        "enabled": true
+      },
+      {
+        "name": "Strom L1",
+        "register": {
+          "address": 60,
+          "function": "holding",
+          "data_type": "uint32",
+          "endian": "big",
+          "word_order": "big",
+          "scale": 0.001,
+          "offset": 0
+        },
+        "unit": "A",
+        "comment": "Current (L1); OBIS 1-0:31.4.0, Skalierung 0,001 A",
+        "enabled": true
+      },
+      {
+        "name": "Spannung L1",
+        "register": {
+          "address": 62,
+          "function": "holding",
+          "data_type": "uint32",
+          "endian": "big",
+          "word_order": "big",
+          "scale": 0.001,
+          "offset": 0
+        },
+        "unit": "V",
+        "comment": "Voltage (L1); OBIS 1-0:32.4.0, Skalierung 0,001 V",
+        "enabled": true
+      }
+    ]
+  }
+}

@@ -13,7 +13,8 @@ from sqlalchemy import false, or_, select
 from sqlalchemy.orm import Session, joinedload
 
 from .auth import create_access_token, get_current_user, get_db, hash_password, require_admin, verify_password
-from .database import SessionLocal, initialize_database
+from .database import DATABASE_URL, SessionLocal, engine, initialize_database
+from .maintenance import backup_and_reset
 from .models import (
     AppMetadata, Device, Invoice, InvoiceSettings, MeterDefinition, MeasurementPoint,
     Reading, RentalObject, Renter, Site, Tenant, User, utc_now,
@@ -21,7 +22,9 @@ from .models import (
 from .modbus import poll_device
 from .invoicing import MONTH_NAMES, build_invoice_pdf
 from .schemas import (
+    AdminSetupInput,
     ConfigurationInput,
+    DatabaseResetInput,
     InvoiceGenerateInput,
     InvoiceSettingsInput,
     LoginInput,
@@ -504,7 +507,7 @@ async def lifespan(_app: FastAPI):
         pass
 
 
-app = FastAPI(title="Mieterstrom API", version="0.1.0", lifespan=lifespan)
+app = FastAPI(title="VerbrauchsWerk API", version="0.1.0", lifespan=lifespan)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=os.getenv("CORS_ORIGINS", "http://localhost:5173").split(","),
@@ -524,6 +527,36 @@ def login(data: LoginInput, db: Session = Depends(get_db)):
     user = db.scalar(select(User).where(User.username == data.username))
     if user is None or not user.is_active or not verify_password(data.password, user.password_hash):
         raise HTTPException(status_code=401, detail="Benutzername oder Passwort ist falsch")
+    return {
+        "access_token": create_access_token(user),
+        "token_type": "bearer",
+        "user": {"id": user.id, "username": user.username, "role": user.role},
+    }
+
+
+@app.get("/api/auth/status")
+def auth_status(db: Session = Depends(get_db)):
+    return {"setup_required": db.scalar(select(User.id).limit(1)) is None}
+
+
+@app.post("/api/auth/setup-admin", status_code=201)
+def setup_admin(data: AdminSetupInput, db: Session = Depends(get_db)):
+    with _admin_write_transaction(db):
+        if db.scalar(select(User.id).limit(1)) is not None:
+            raise HTTPException(
+                status_code=409,
+                detail="Die Ersteinrichtung ist nur mit einer leeren Datenbank möglich",
+            )
+        user = User(
+            username=data.username,
+            password_hash=hash_password(data.password),
+            role="admin",
+            is_active=True,
+            renter_id=None,
+        )
+        db.add(user)
+        db.commit()
+        db.refresh(user)
     return {
         "access_token": create_access_token(user),
         "token_type": "bearer",
@@ -1396,6 +1429,35 @@ def update_invoice_settings(
     db.commit()
     db.refresh(item)
     return _invoice_settings_payload(item)
+
+
+@app.post("/api/settings/reset")
+def reset_settings_database(
+    data: DatabaseResetInput,
+    _admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    # Die Authentifizierungs-Transaktion muss vor dem direkten SQLite-Zugriff
+    # beendet werden, damit Backup und Löschen nicht blockiert werden.
+    db.rollback()
+    db.close()
+    try:
+        backup_path = backup_and_reset(DATABASE_URL)
+        engine.dispose()
+        _seed_meter_definitions()
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        logger.exception("Datenbank-Reset fehlgeschlagen")
+        raise HTTPException(
+            status_code=500,
+            detail="Datenbank-Reset fehlgeschlagen. Prüfen Sie die Serverprotokolle und den Backup-Ordner.",
+        ) from exc
+    return {
+        "status": "ok",
+        "backup_path": str(backup_path),
+        "admin_required": True,
+    }
 
 
 def _user_can_access_renter(db: Session, user: User, renter_id: int | None) -> bool:

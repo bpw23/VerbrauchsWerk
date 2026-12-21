@@ -1,4 +1,4 @@
-# Mieterstrom
+# VerbrauchsWerk
 
 Webanwendung zum regelmäßigen Erfassen von Messwerten über Modbus TCP und zur
 Anzeige des Verbrauchs je Mieter. Das MVP besteht aus einem Python/FastAPI-
@@ -21,8 +21,14 @@ Backend, SQLite, einem React-/Tailwind-Frontend und einem Debian-Installer.
 - Ausgebaute Zähler als ausgemustert markieren, ohne ihre Messwerte zu löschen.
 - Zählerprofile als JSON-Vorlagen vorhalten und formularbasiert in der
   Weboberfläche bearbeiten; Arten: `strom`, `wasser`, `gas`, `heizung`, `luft`.
+- KOSTAL Smart Energy Meter als Modbus-Profil mit Wirkleistung, Wirkenergie,
+  Strom und Spannung; Registermap gemäß KOSTAL-Schnittstellendokumentation.
+- Datenbank-Reset unter **Einstellungen** mit doppelter Bestätigung, datiertem
+  SQLite-Backup im Ordner `backups` neben der Datenbank und anschließender
+  Admin-Ersteinrichtung.
 - Mehrere Zähler einem Mietobjekt zuordnen und Messwerte je Zähler filtern.
 - Monatsverbrauch für ein wählbares Jahr aus Energie-Zählerständen berechnen.
+- Messwertverlauf als Balkendiagramm mit Tages- und Monatswerten.
 - Monats- und Jahresabrechnungen als PDF mit Absenderadresse, freiem Kopf- und
   Fußtext sowie Verbrauchswerten je Zähler und Monat erstellen.
 - Erzeugte Abrechnungen einschließlich PDF in der Datenbank speichern und später
@@ -172,6 +178,6 @@ Anwendung nicht unverschlüsselt über ein öffentliches Netz betreiben.
 
 ## Herkunft
 
-Originalautor: BPW, Copyright (c) 2026. Siehe [`license.md`](license.md).
+© 2026 by B. Prins-Wißgott. Originalautor: BPW, Copyright (c) 2026 BPW. Siehe [`license.md`](license.md).
 Nachfolgende Beiträge und Änderungen sind von der ursprünglichen Urheberschaft
 zu unterscheiden.

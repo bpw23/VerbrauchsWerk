@@ -286,6 +286,20 @@ class LoginInput(BaseModel):
     password: str = Field(min_length=1, max_length=1024)
 
 
+class AdminSetupInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    username: str = Field(min_length=3, max_length=64, pattern=r"^[a-zA-Z0-9_.@-]+$")
+    password: str = Field(min_length=12, max_length=1024)
+
+
+class DatabaseResetInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    confirm_delete: Literal[True]
+    confirm_backup: Literal[True]
+
+
 class UserFields(BaseModel):
     model_config = ConfigDict(extra="forbid")
 

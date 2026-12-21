@@ -4,7 +4,7 @@ import {
   ShieldCheck, Trash2, Users, X, Zap, Settings2,
 } from "lucide-react";
 import {
-  CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis,
+  Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis,
 } from "recharts";
 import { api, dateTime, getToken, saveToken } from "./api.js";
 import { RentalObjectManagement, RenterManagement } from "./Management.jsx";
@@ -24,11 +24,26 @@ const pageTitles = {
   settings: "Einstellungen",
 };
 
-function Login({ onLogin }) {
+function Login({ onLogin, resetNotice }) {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
+  const [passwordConfirmation, setPasswordConfirmation] = useState("");
+  const [setupRequired, setSetupRequired] = useState(false);
+  const [statusLoading, setStatusLoading] = useState(true);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    api("/auth/status").then((result) => {
+      if (active) setSetupRequired(result.setup_required);
+    }).catch((reason) => {
+      if (active) setError(reason.message);
+    }).finally(() => {
+      if (active) setStatusLoading(false);
+    });
+    return () => { active = false; };
+  }, []);
 
   async function submit(event) {
     event.preventDefault();
@@ -48,20 +63,51 @@ function Login({ onLogin }) {
     }
   }
 
+  async function setupAdmin(event) {
+    event.preventDefault();
+    setError("");
+    if (password !== passwordConfirmation) {
+      setError("Die Passwörter stimmen nicht überein.");
+      return;
+    }
+    setBusy(true);
+    try {
+      const result = await api("/auth/setup-admin", {
+        method: "POST",
+        body: JSON.stringify({ username, password }),
+      });
+      saveToken(result.access_token);
+      onLogin(result.user);
+    } catch (reason) {
+      setError(reason.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return <main className="login-shell">
     <div className="login-card">
       <div className="brand-mark"><Zap size={24} fill="currentColor" /></div>
-      <p className="eyebrow">MIETERSTROM PORTAL</p>
-      <h1>Schön, dass Sie da sind.</h1>
-      <p className="text-muted mt-2">Melden Sie sich an, um Ihre Verbrauchsdaten aufzurufen.</p>
-      <form className="mt-8 space-y-4" onSubmit={submit}>
+      <p className="eyebrow">VERBRAUCHSWERK PORTAL</p>
+      <h1>{setupRequired ? "Administrator einrichten." : "Schön, dass Sie da sind."}</h1>
+      <p className="text-muted mt-2">{setupRequired
+        ? "Die Datenbank ist leer. Legen Sie den ersten Administrator an, um VerbrauchsWerk zu verwenden."
+        : "Melden Sie sich an, um Ihre Verbrauchsdaten aufzurufen."}</p>
+      {resetNotice && <div className="notice notice-success mt-4">{resetNotice}</div>}
+      {statusLoading ? <p className="text-muted mt-8">Status wird geladen…</p> : setupRequired ? <form className="mt-8 space-y-4" onSubmit={setupAdmin}>
+        <label className="field-label">Admin-Benutzername<input autoComplete="username" required minLength={3} maxLength={64} pattern="[a-zA-Z0-9_.@-]+" value={username} onChange={(event) => setUsername(event.target.value)} /></label>
+        <label className="field-label">Passwort<input type="password" autoComplete="new-password" required minLength={12} value={password} onChange={(event) => setPassword(event.target.value)} /></label>
+        <label className="field-label">Passwort wiederholen<input type="password" autoComplete="new-password" required minLength={12} value={passwordConfirmation} onChange={(event) => setPasswordConfirmation(event.target.value)} /></label>
+        {error && <p className="notice notice-error">{error}</p>}
+        <button className="button button-primary w-full" disabled={busy}>{busy ? "Administrator wird angelegt…" : "Administrator anlegen"}</button>
+      </form> : <form className="mt-8 space-y-4" onSubmit={submit}>
         <label className="field-label">Benutzername<input autoComplete="username" required value={username} onChange={(event) => setUsername(event.target.value)} /></label>
         <label className="field-label">Passwort<input type="password" autoComplete="current-password" required value={password} onChange={(event) => setPassword(event.target.value)} /></label>
         {error && <p className="notice notice-error">{error}</p>}
         <button className="button button-primary w-full" disabled={busy}>{busy ? "Anmeldung läuft…" : "Anmelden"}</button>
-      </form>
+      </form>}
     </div>
-    <footer className="login-footer">Mieterstrom · Originalautor: BPW · © 2026</footer>
+    <footer className="login-footer">© 2026 by B. Prins-Wißgott<br /><span>Originalautor: BPW</span></footer>
   </main>;
 }
 
@@ -70,6 +116,7 @@ function App() {
   const [checking, setChecking] = useState(Boolean(getToken()));
   const [page, setPage] = useState("dashboard");
   const [error, setError] = useState("");
+  const [resetNotice, setResetNotice] = useState("");
 
   useEffect(() => {
     if (!getToken()) return;
@@ -83,11 +130,14 @@ function App() {
   }, []);
 
   if (checking) return <div className="loading-screen"><RefreshCw className="animate-spin" /> Laden…</div>;
-  if (!user) return <Login onLogin={setUser} />;
+  if (!user) return <Login resetNotice={resetNotice} onLogin={(loggedUser) => {
+    setUser(loggedUser);
+    setResetNotice("");
+  }} />;
 
   return <div className="app-shell">
     <aside className="sidebar">
-      <div className="sidebar-brand"><div className="brand-mark small"><Zap size={19} fill="currentColor" /></div><span>Mieterstrom<span className="brand-dot">.</span></span></div>
+      <div className="sidebar-brand"><div className="brand-mark small"><Zap size={19} fill="currentColor" /></div><span>VerbrauchsWerk<span className="brand-dot">.</span></span></div>
       <div className="nav-caption">ÜBERSICHT</div>
       <button className={`nav-link ${page === "dashboard" ? "nav-active" : ""}`} onClick={() => setPage("dashboard")}><Activity size={18} /> Verbrauchsdaten</button>
       <button className={`nav-link ${page === "invoices" ? "nav-active" : ""}`} onClick={() => setPage("invoices")}><FileText size={18} /> Abrechnungen</button>
@@ -101,12 +151,12 @@ function App() {
       </>}
       <div className="sidebar-bottom">
         <div className="help-card"><CircleHelp size={18} /><span>Ihre Daten werden regelmäßig von den konfigurierten Zählern abgefragt.</span></div>
-        <div className="copyright">Originalautor BPW · © 2026</div>
+        <div className="copyright">© 2026 by B. Prins-Wißgott<br /><span>Originalautor: BPW</span></div>
       </div>
     </aside>
     <main className="main-area">
       <header className="topbar">
-        <div className="breadcrumb">Mieterstrom <span>/</span> {pageTitles[page] || "Verbrauchsdaten"}</div>
+        <div className="breadcrumb">VerbrauchsWerk <span>/</span> {pageTitles[page] || "Verbrauchsdaten"}</div>
         <button type="button" className="topbar-user topbar-logout" onClick={logout} title="Abmelden">
           <span>{user.username}</span><div className="avatar">{user.username.slice(0, 1).toUpperCase()}</div><LogOut size={16} />
         </button>
@@ -115,7 +165,12 @@ function App() {
         {error && <div className="notice notice-error mb-5">{error}<button onClick={() => setError("")}><X size={15} /></button></div>}
         {page === "dashboard" && <Dashboard onError={setError} />}
         {page === "invoices" && <InvoiceManagement onError={setError} />}
-        {page === "settings" && user.role === "admin" && <SettingsManagement onError={setError} />}
+        {page === "settings" && user.role === "admin" && <SettingsManagement onError={setError} onReset={(message) => {
+          saveToken(null);
+          setUser(null);
+          setResetNotice(message);
+          setPage("dashboard");
+        }} />}
         {page === "meters" && <MeterManagement onError={setError} />}
         {page === "rental-objects" && <RentalObjectManagement onError={setError} />}
         {page === "renters" && <RenterManagement onError={setError} />}
@@ -186,6 +241,73 @@ function SearchableRenterSelect({ items, value, onChange }) {
   </div>;
 }
 
+function isEnergyReading(reading) {
+  return ["kwh", "kvarh"].includes(reading.unit?.toLowerCase()) || /energie|verbrauch/i.test(reading.point);
+}
+
+function localDayKey(date) {
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+}
+
+function buildDailyChart(readings) {
+  const pointNames = new Map();
+  const grouped = new Map();
+  for (const reading of readings) {
+    if (!isEnergyReading(reading)) continue;
+    const key = String(reading.point_id);
+    pointNames.set(key, `${reading.device} · ${reading.point} (${reading.unit || "Wert"})`);
+    if (!grouped.has(key)) grouped.set(key, []);
+    grouped.get(key).push(reading);
+  }
+
+  const data = [];
+  const rowsByDay = new Map();
+  const today = new Date();
+  for (let offset = 29; offset >= 0; offset -= 1) {
+    const date = new Date(today.getFullYear(), today.getMonth(), today.getDate() - offset);
+    const row = { label: date.toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit" }) };
+    data.push(row);
+    rowsByDay.set(localDayKey(date), row);
+  }
+
+  for (const [key, pointReadings] of grouped) {
+    pointReadings.sort((left, right) => new Date(left.timestamp) - new Date(right.timestamp));
+    const readingsByDay = new Map();
+    for (const reading of pointReadings) {
+      const day = localDayKey(new Date(reading.timestamp));
+      if (!readingsByDay.has(day)) readingsByDay.set(day, []);
+      readingsByDay.get(day).push({ time: new Date(reading.timestamp), value: Number(reading.value) });
+    }
+    for (const [day, dayReadings] of readingsByDay) {
+      const row = rowsByDay.get(day);
+      if (!row) continue;
+      const first = dayReadings[0];
+      const last = dayReadings[dayReadings.length - 1];
+      const previous = pointReadings.filter((reading) => new Date(reading.timestamp) < first.time).pop();
+      let value = null;
+      if (previous) value = last.value - Number(previous.value);
+      else if (dayReadings.length > 1) value = last.value - first.value;
+      if (value !== null && value < 0) value = last.value;
+      row[key] = value;
+    }
+  }
+  for (const row of data) {
+    for (const key of grouped.keys()) if (!(key in row)) row[key] = null;
+  }
+  return { data, pointNames };
+}
+
+function buildMonthlyChart(points) {
+  const pointNames = new Map();
+  const data = monthNames.map((name) => ({ label: name }));
+  for (const point of points) {
+    const key = String(point.point_id);
+    pointNames.set(key, `${point.device} · ${point.point} (${point.unit || "Wert"})`);
+    data.forEach((row, index) => { row[key] = point.values[index]; });
+  }
+  return { data, pointNames };
+}
+
 function Dashboard({ onError }) {
   const [available, setAvailable] = useState([]);
   const [renterItems, setRenterItems] = useState([]);
@@ -194,6 +316,7 @@ function Dashboard({ onError }) {
   const [readings, setReadings] = useState([]);
   const [meters, setMeters] = useState([]);
   const [monthly, setMonthly] = useState([]);
+  const [chartMode, setChartMode] = useState("daily");
   const [year, setYear] = useState(String(new Date().getFullYear()));
   const numericYear = Number(year);
   const validYear = year.trim() !== "" && Number.isInteger(numericYear) && numericYear >= 2000 && numericYear <= 2100;
@@ -282,19 +405,7 @@ function Dashboard({ onError }) {
     return [...latest.values()];
   }, [filteredReadings]);
 
-  const chart = useMemo(() => {
-    const grouped = new Map();
-    const pointNames = new Map();
-    for (const reading of [...filteredReadings].reverse()) {
-      const time = new Date(reading.timestamp);
-      const key = String(reading.point_id);
-      pointNames.set(key, `${reading.device} · ${reading.point} (${reading.unit || "Wert"})`);
-      const date = time.toISOString();
-      if (!grouped.has(date)) grouped.set(date, { timestamp: time.getTime(), label: time.toLocaleString("de-DE", { dateStyle: "short", timeStyle: "short" }) });
-      grouped.get(date)[key] = reading.value;
-    }
-    return { data: [...grouped.values()], pointNames };
-  }, [filteredReadings]);
+  const dailyChart = useMemo(() => buildDailyChart(filteredReadings), [filteredReadings]);
 
   const monthlyPoints = useMemo(() => {
     const points = new Map();
@@ -326,6 +437,12 @@ function Dashboard({ onError }) {
     }
     return [...points.values()];
   }, [meters, monthly, meterFilter]);
+
+  const monthlyChart = useMemo(() => buildMonthlyChart(monthlyPoints), [monthlyPoints]);
+  const chart = chartMode === "monthly" ? monthlyChart : dailyChart;
+  const chartHasValues = chart.data.some((row) =>
+    [...chart.pointNames.keys()].some((key) => row[key] !== null && row[key] !== undefined)
+  );
 
   const newest = filteredReadings[0];
   const rentalObjects = available.filter((item) => item.kind === "rental_object");
@@ -373,12 +490,13 @@ function Dashboard({ onError }) {
         <p className="field-help">— = kein ausreichender Vergleichsstand. ~ = unvollständiger Vergleich. * = Zählerstand wurde zurückgesetzt.</p>
       </div>
       <div className="panel chart-panel">
-        <div className="panel-heading"><div><h2>Messwertverlauf</h2><p>Gespeicherte Messungen der letzten 30 Tage</p></div><span className="panel-badge"><span /> Live-Erfassung</span></div>
-        {loading ? <div className="chart-placeholder">Messwerte werden geladen…</div> : chart.data.length ? <div className="chart-wrap"><ResponsiveContainer width="100%" height="100%"><LineChart data={chart.data} margin={{ top: 10, right: 12, bottom: 4, left: 0 }}>
-          <CartesianGrid stroke="#edf0f5" vertical={false} /><XAxis dataKey="label" tick={{ fill: "#8995a8", fontSize: 11 }} tickLine={false} axisLine={false} minTickGap={35} /><YAxis tick={{ fill: "#8995a8", fontSize: 11 }} tickLine={false} axisLine={false} width={48} />
-          <Tooltip contentStyle={{ borderRadius: 12, border: "1px solid #e8edf3", boxShadow: "0 8px 24px #17243b12" }} /><Legend />
-          {[...chart.pointNames].map(([key, name], index) => <Line key={key} type="monotone" dataKey={key} name={name} stroke={colors[index % colors.length]} dot={false} strokeWidth={2} connectNulls />)}
-        </LineChart></ResponsiveContainer></div> : <div className="chart-placeholder"><Activity size={24} /><span>Noch keine Messwerte in diesem Zeitraum.</span></div>}
+        <div className="panel-heading"><div><h2>Messwertverlauf</h2><p>{chartMode === "daily" ? "Tageswerte aus den Zählerständen der letzten 30 Tage" : `Monatswerte des gewählten Jahres ${validYear ? numericYear : "—"}`}</p></div>
+          <div className="tab-bar chart-mode-switch"><button type="button" className={chartMode === "daily" ? "tab-active" : ""} onClick={() => setChartMode("daily")}>Tageswerte</button><button type="button" className={chartMode === "monthly" ? "tab-active" : ""} onClick={() => setChartMode("monthly")}>Monatswerte</button></div></div>
+        {loading ? <div className="chart-placeholder">Messwerte werden geladen…</div> : chartHasValues ? <div className="chart-wrap"><ResponsiveContainer width="100%" height="100%"><BarChart data={chart.data} margin={{ top: 10, right: 12, bottom: 4, left: 0 }}>
+          <CartesianGrid stroke="#edf0f5" vertical={false} /><XAxis dataKey="label" tick={{ fill: "#8995a8", fontSize: 12 }} tickLine={false} axisLine={false} minTickGap={35} /><YAxis tick={{ fill: "#8995a8", fontSize: 12 }} tickLine={false} axisLine={false} width={48} />
+          <Tooltip formatter={(value) => value === null || value === undefined ? "—" : Number(value).toLocaleString("de-DE", { maximumFractionDigits: 3 })} contentStyle={{ borderRadius: 12, border: "1px solid #e8edf3", boxShadow: "0 8px 24px #17243b12" }} /><Legend />
+          {[...chart.pointNames].map(([key, name], index) => <Bar key={key} dataKey={key} name={name} fill={colors[index % colors.length]} radius={[3, 3, 0, 0]} maxBarSize={42} />)}
+        </BarChart></ResponsiveContainer></div> : <div className="chart-placeholder"><Activity size={24} /><span>{chartMode === "monthly" ? "Keine Monatswerte für das gewählte Jahr." : "Noch keine Energie-Messwerte in diesem Zeitraum."}</span></div>}
       </div>
       <div className="panel readings-panel">
         <div className="panel-heading"><div><h2>Letzte Messwerte</h2><p>Die zuletzt erfassten Werte je Zählerpunkt</p></div><span className="count-pill">{latestByPoint.length} Messpunkte</span></div>
@@ -386,7 +504,7 @@ function Dashboard({ onError }) {
           <tbody>{latestByPoint.map((reading) => <tr key={reading.point_id}><td><span className="point-indicator" />{reading.point}</td><td>{reading.site}</td><td>{reading.device}</td><td className="value-cell">{Number(reading.value).toLocaleString("de-DE", { maximumFractionDigits: 3 })} <span>{reading.unit}</span></td><td className="time-cell">{dateTime(reading.timestamp)}</td></tr>)}</tbody></table></div>}
       </div>
     </>}
-    <div className="page-footnote">Werte werden gemäß Objektintervall abgefragt.</div>
+    <div className="page-footnote">Werte werden gemäß Zählerintervall abgefragt.</div>
   </>;
 }
 

@@ -2,6 +2,7 @@ Original Author Attribution
 
 Original Author: BPW 
 Copyright (c) 2026 BPW.
+Änderungen: © 2026 by B. Prins-Wißgott.
 
 All redistributed versions, including modified
 and derivative versions, must:
