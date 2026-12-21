@@ -18,7 +18,7 @@ from .models import (
     AppMetadata, Device, Invoice, InvoiceSettings, MeterDefinition, MeasurementPoint,
     Reading, RentalObject, Renter, Site, Tenant, User, utc_now,
 )
-from .modbus import poll_rental_object, poll_tenant
+from .modbus import poll_device
 from .invoicing import MONTH_NAMES, build_invoice_pdf
 from .schemas import (
     ConfigurationInput,
@@ -68,7 +68,6 @@ def _configuration(db: Session) -> dict:
         result.append({
             "id": tenant.id,
             "name": tenant.name,
-            "interval_minutes": tenant.interval_minutes,
             "user": tenant.user.username if tenant.user else None,
             "comment": tenant.comment,
             "sites": [{
@@ -82,6 +81,8 @@ def _configuration(db: Session) -> dict:
                     "name": device.name,
                     "meter_number": device.meter_number,
                     "kind": device.kind,
+                    "reading_mode": device.reading_mode,
+                    "interval_minutes": device.interval_minutes,
                     "installation_date": _date_payload(device.installation_date),
                     "calibration_years": device.calibration_years,
                     "host": device.host,
@@ -117,7 +118,6 @@ def _configuration(db: Session) -> dict:
             "floor": item.floor,
             "level": item.level,
             "renter_id": item.renter_id,
-            "interval_minutes": item.interval_minutes,
             "sites": [{
                 "id": site.id,
                 "name": site.name,
@@ -129,6 +129,8 @@ def _configuration(db: Session) -> dict:
                     "name": device.name,
                     "meter_number": device.meter_number,
                     "kind": device.kind,
+                    "reading_mode": device.reading_mode,
+                    "interval_minutes": device.interval_minutes,
                     "installation_date": _date_payload(device.installation_date),
                     "calibration_years": device.calibration_years,
                     "host": device.host,
@@ -154,7 +156,7 @@ def _configuration(db: Session) -> dict:
 def _ensure_internal_tenant(db: Session) -> Tenant:
     tenant = db.scalar(select(Tenant).where(Tenant.name == f"{INTERNAL_TENANT_PREFIX}system"))
     if tenant is None:
-        tenant = Tenant(name=f"{INTERNAL_TENANT_PREFIX}system", interval_minutes=15)
+        tenant = Tenant(name=f"{INTERNAL_TENANT_PREFIX}system")
         db.add(tenant)
         db.flush()
     return tenant
@@ -358,6 +360,11 @@ def _assign_meters(db: Session, rental_object_id: int, meter_ids: list[int]) -> 
 def _sync_meter_points(db: Session, device: Device, point_inputs: list[PointInput] | None) -> None:
     if point_inputs is None:
         return
+    for index, point_data in enumerate(point_inputs, start=1):
+        if device.reading_mode == "modbus" and point_data.register is None:
+            raise HTTPException(status_code=400, detail=f"Messpunkt {index}: Modbus-Register ist erforderlich")
+        if device.reading_mode == "manual" and point_data.register is not None:
+            raise HTTPException(status_code=400, detail="Manuelle Messpunkte dürfen kein Modbus-Register enthalten")
     original_points = list(device.points)
     saved_ids = set()
     seen_point_ids = set()
@@ -396,6 +403,9 @@ def _meter_payload(item: Device) -> dict:
         "name": item.name,
         "meter_number": item.meter_number,
         "kind": item.kind,
+        "reading_mode": item.reading_mode,
+        "interval_minutes": item.interval_minutes,
+        "last_polled_at": _utc(item.last_polled_at).isoformat() if item.last_polled_at else None,
         "installation_date": _date_payload(item.installation_date),
         "calibration_years": item.calibration_years,
         "replacement_date": _date_payload(replacement_date),
@@ -463,25 +473,17 @@ async def _poll_loop():
     while True:
         try:
             with SessionLocal() as db:
-                # Der interne Tenant enthält die nicht zugeordneten Messstellen.
-                # Er wird über poll_tenant gefiltert und nur ohne Mietobjekt abgefragt.
-                tenants = db.scalars(select(Tenant)).all()
-                rental_objects = db.scalars(select(RentalObject)).all()
+                devices = db.scalars(
+                    select(Device).where(Device.reading_mode == "modbus")
+                ).all()
                 now = datetime.now(timezone.utc)
                 due_ids = [
-                    tenant.id for tenant in tenants
-                    if tenant.last_polled_at is None
-                    or now >= _utc(tenant.last_polled_at) + timedelta(minutes=tenant.interval_minutes)
+                    device.id for device in devices
+                    if device.last_polled_at is None
+                    or now >= _utc(device.last_polled_at) + timedelta(minutes=device.interval_minutes)
                 ]
-                due_rental_ids = [
-                    item.id for item in rental_objects
-                    if item.last_polled_at is None
-                    or now >= _utc(item.last_polled_at) + timedelta(minutes=item.interval_minutes)
-                ]
-            for tenant_id in due_ids:
-                await asyncio.to_thread(poll_tenant, tenant_id, SessionLocal)
-            for rental_object_id in due_rental_ids:
-                await asyncio.to_thread(poll_rental_object, rental_object_id, SessionLocal)
+            for device_id in due_ids:
+                await asyncio.to_thread(poll_device, device_id, SessionLocal)
         except asyncio.CancelledError:
             raise
         except Exception:
@@ -538,7 +540,7 @@ def me(user: User = Depends(get_current_user)):
 def list_tenants(_admin: User = Depends(require_admin), db: Session = Depends(get_db)):
     query = select(Tenant).order_by(Tenant.name)
     return [
-        {"id": t.id, "name": t.name, "interval_minutes": t.interval_minutes, "kind": "tenant"}
+        {"id": t.id, "name": t.name, "kind": "tenant"}
         for t in db.scalars(query)
         if not t.name.startswith(INTERNAL_TENANT_PREFIX)
     ]
@@ -622,7 +624,6 @@ def _rental_object_payload(item: RentalObject) -> dict:
         "level": item.level,
         "renter_id": item.renter_id,
         "renter": f"{item.renter.first_name} {item.renter.last_name}" if item.renter else None,
-        "interval_minutes": item.interval_minutes,
         "meter_ids": [device.id for site in item.sites for device in site.devices],
     }
 
@@ -900,6 +901,8 @@ def create_meter(
         name=data.name,
         meter_number=data.meter_number.strip(),
         kind=data.kind,
+        reading_mode=data.reading_mode,
+        interval_minutes=data.interval_minutes,
         installation_date=data.installation_date,
         calibration_years=data.calibration_years,
         host=data.host.strip(),
@@ -932,12 +935,17 @@ def update_meter(
         raise HTTPException(status_code=404, detail="Zähler nicht gefunden")
     for key in (
         "name", "meter_number", "kind", "host", "port", "unit_id", "enabled", "comment",
-        "installation_date", "calibration_years",
+        "reading_mode", "interval_minutes", "installation_date", "calibration_years",
     ):
         setattr(item, key, getattr(data, key))
     item.meter_number = data.meter_number.strip()
     item.host = data.host.strip()
     _set_meter_definition(db, item, data.meter_definition)
+    if item.reading_mode == "manual":
+        for point in item.points:
+            point.register = None
+    elif data.points is None and any(point.register is None for point in item.points):
+        raise HTTPException(status_code=400, detail="Für Modbus-Zähler müssen alle Messpunkte Register haben")
     if "rental_object_id" in data.model_fields_set:
         if data.rental_object_id is not None:
             if item.site.rental_object_id != data.rental_object_id:
@@ -1541,10 +1549,10 @@ def create_invoice_pdf(
         db, user, renter, data.year, data.month,
     )
     if data.invoice_type == "monthly":
-        title = f"Monatsabrechnung {MONTH_NAMES[data.month - 1]} {data.year}"
+        title = f"Energieabrechnung {MONTH_NAMES[data.month - 1]} {data.year}"
         period_suffix = f"{data.year}-{data.month:02d}"
     else:
-        title = f"Jahresabrechnung {data.year}"
+        title = f"Energieabrechnung {data.year}"
         period_suffix = f"{data.year}-jahr"
     settings = _invoice_settings(db)
     pdf_content = build_invoice_pdf({

@@ -59,21 +59,8 @@ def build_invoice_pdf(data: dict) -> bytes:
     story = []
 
     settings = data.get("settings", {})
-    issuer_name = settings.get("issuer_name", "")
-    if issuer_name:
-        story.append(Paragraph(f"<b>{_text(issuer_name)}</b>", styles["Title"]))
-    issuer_address = "<br/>".join(
-        _text(line) for line in [
-            settings.get("issuer_street", ""),
-            " ".join(part for part in [settings.get("issuer_postal_code", ""), settings.get("issuer_city", "")] if part),
-            settings.get("issuer_email", ""),
-            settings.get("issuer_phone", ""),
-        ] if line
-    )
-    if issuer_address:
-        story.append(Paragraph(issuer_address, small))
+    story.append(Paragraph(_text(data.get("title", "Energieabrechnung")), styles["Title"]))
     story.append(Spacer(1, 6 * mm))
-    story.append(Paragraph(_text(data.get("title", "Abrechnung")), styles["Title"]))
 
     renter = data.get("renter", {})
     renter_lines = [
@@ -81,7 +68,33 @@ def build_invoice_pdf(data: dict) -> bytes:
         renter.get("street", ""),
         " ".join(part for part in [renter.get("postal_code", ""), renter.get("city", "")] if part),
     ]
-    story.append(Paragraph("<br/>".join(_text(line) for line in renter_lines if line), small))
+    issuer_lines = [
+        settings.get("issuer_name", ""),
+        settings.get("issuer_street", ""),
+        " ".join(part for part in [settings.get("issuer_postal_code", ""), settings.get("issuer_city", "")] if part),
+        settings.get("issuer_email", ""),
+        settings.get("issuer_phone", ""),
+    ]
+
+    def address_block(label, lines):
+        content = "<br/>".join(_text(line) for line in lines if line)
+        return Paragraph(f"<b>{_text(label)}</b><br/>{content}", small)
+
+    addresses = Table(
+        [[
+            address_block("Abrechnungsempfänger", renter_lines),
+            address_block("Rechnungssteller", issuer_lines),
+        ]],
+        colWidths=[document.width / 2, document.width / 2],
+    )
+    addresses.setStyle(TableStyle([
+        ("VALIGN", (0, 0), (-1, -1), "TOP"),
+        ("LEFTPADDING", (0, 0), (-1, -1), 0),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 6 * mm),
+        ("TOPPADDING", (0, 0), (-1, -1), 0),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 0),
+    ]))
+    story.append(addresses)
     if data.get("rental_objects"):
         story.append(Paragraph(f"<b>Mietobjekte:</b> {_text(', '.join(data['rental_objects']))}", small))
     if data.get("period_label"):

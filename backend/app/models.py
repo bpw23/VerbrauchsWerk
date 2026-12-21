@@ -55,8 +55,6 @@ class RentalObject(Base):
     renter_id: Mapped[int | None] = mapped_column(
         ForeignKey("renters.id", ondelete="RESTRICT"), nullable=True, index=True
     )
-    interval_minutes: Mapped[int] = mapped_column(Integer, default=15)
-    last_polled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     renter: Mapped[Renter | None] = relationship(back_populates="rental_objects")
     sites: Mapped[list["Site"]] = relationship(back_populates="rental_object", cascade="all, delete-orphan")
 
@@ -78,10 +76,8 @@ class Tenant(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     name: Mapped[str] = mapped_column(String(160), unique=True, index=True)
-    interval_minutes: Mapped[int] = mapped_column(Integer, default=15)
     user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
     comment: Mapped[str] = mapped_column(Text, default="")
-    last_polled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     sites: Mapped[list["Site"]] = relationship(back_populates="tenant", cascade="all, delete-orphan")
     user: Mapped[User | None] = relationship()
 
@@ -110,6 +106,9 @@ class Device(Base):
     name: Mapped[str] = mapped_column(String(160))
     meter_number: Mapped[str] = mapped_column(String(100), default="")
     kind: Mapped[str] = mapped_column(String(16), default="strom")
+    reading_mode: Mapped[str] = mapped_column(String(16), default="modbus")
+    interval_minutes: Mapped[int] = mapped_column(Integer, default=15)
+    last_polled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     installation_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     calibration_years: Mapped[int | None] = mapped_column(Integer, nullable=True)
     decommissioned_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

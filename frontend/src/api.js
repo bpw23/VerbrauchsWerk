@@ -14,8 +14,13 @@ function responseError(payload, status) {
   if (typeof detail === "string") return detail;
   if (Array.isArray(detail)) {
     return detail.map((error) => {
-      const location = error.loc?.filter((part) => part !== "body").join(".");
-      return `${location ? `${location}: ` : ""}${error.msg || "Ungültige Eingabe"}`;
+      const parts = error.loc?.filter((part) => part !== "body") || [];
+      const message = (error.msg || "Ungültige Eingabe").replace(/^Value error,\s*/, "");
+      if (parts[0] === "points" && typeof parts[1] === "number" && parts[2] === "name") {
+        return `Messpunkt ${parts[1] + 1}: ${message}`;
+      }
+      const location = parts.join(".");
+      return `${location ? `${location}: ` : ""}${message}`;
     }).join("; ");
   }
   return `Anfrage fehlgeschlagen (${status})`;

@@ -6,7 +6,7 @@ from collections.abc import Callable
 from pymodbus.client import ModbusTcpClient
 from sqlalchemy.orm import Session
 
-from .models import Device, MeasurementPoint, Reading, RentalObject, Tenant, utc_now
+from .models import Device, MeasurementPoint, Reading, utc_now
 from .schemas import RegisterConfig
 
 
@@ -42,7 +42,7 @@ def _read_point(client: ModbusTcpClient, device: Device, point: MeasurementPoint
 
 def _poll_devices(db: Session, devices: list[Device], collected_at) -> None:
     for device in devices:
-        if not device.enabled or device.decommissioned_at is not None or not device.host:
+        if device.reading_mode != "modbus" or not device.enabled or device.decommissioned_at is not None or not device.host:
             continue
         points = [point for point in device.points if point.enabled and point.register]
         if not points:
@@ -75,30 +75,12 @@ def _poll_devices(db: Session, devices: list[Device], collected_at) -> None:
             )
 
 
-def poll_tenant(tenant_id: int, session_factory: Callable[[], Session]) -> None:
+def poll_device(device_id: int, session_factory: Callable[[], Session]) -> None:
     with session_factory() as db:
-        tenant = db.get(Tenant, tenant_id)
-        if tenant is None:
+        device = db.get(Device, device_id)
+        if device is None:
             return
-        devices = [
-            device
-            for site in tenant.sites
-            if site.rental_object_id is None
-            for device in site.devices
-        ]
         collected_at = utc_now()
-        _poll_devices(db, devices, collected_at)
-        tenant.last_polled_at = collected_at
-        db.commit()
-
-
-def poll_rental_object(rental_object_id: int, session_factory: Callable[[], Session]) -> None:
-    with session_factory() as db:
-        rental_object = db.get(RentalObject, rental_object_id)
-        if rental_object is None:
-            return
-        devices = [device for site in rental_object.sites for device in site.devices]
-        collected_at = utc_now()
-        _poll_devices(db, devices, collected_at)
-        rental_object.last_polled_at = collected_at
+        _poll_devices(db, [device], collected_at)
+        device.last_polled_at = collected_at
         db.commit()

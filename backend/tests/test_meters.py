@@ -24,7 +24,7 @@ from app.main import (
     update_rental_object,
 )
 from app.models import Device, MeterDefinition, Reading, RentalObject, Renter, Site, Tenant, User
-from app.schemas import ManualReadingInput, MeterInput, MeterStatusInput, RentalObjectCreateInput
+from app.schemas import ManualReadingInput, MeterInput, MeterStatusInput, PointInput, RentalObjectCreateInput
 
 
 @pytest.fixture()
@@ -306,6 +306,7 @@ def test_meter_calibration_replacement_date_and_manual_reading(db):
     meter = create_meter(meter_input(
         rental_object,
         meter_definition=None,
+        reading_mode="manual",
         host="",
         installation_date=date(2024, 2, 29),
         calibration_years=5,
@@ -316,6 +317,8 @@ def test_meter_calibration_replacement_date_and_manual_reading(db):
     ), admin, db)
 
     assert meter["host"] == ""
+    assert meter["reading_mode"] == "manual"
+    assert meter["interval_minutes"] == 15
     assert meter["replacement_date"] == "2029-02-28"
     assert meter["is_expired"] is False
 
@@ -363,3 +366,32 @@ def test_rental_object_can_be_created_without_renter(db):
     assert created["renter_id"] is None
     assert created["renter"] is None
     assert created["id"] in {item["id"] for item in list_rental_objects(user=admin, db=db)}
+
+
+def test_modbus_interval_is_stored_on_the_meter(db):
+    admin, _user, rental_object = make_object(db)
+    meter = create_meter(meter_input(
+        rental_object, meter_definition=None, interval_minutes=30,
+    ), admin, db)
+
+    assert meter["reading_mode"] == "modbus"
+    assert meter["interval_minutes"] == 30
+    assert db.get(Device, meter["id"]).interval_minutes == 30
+
+
+def test_point_name_validation_has_a_clear_german_message():
+    with pytest.raises(ValueError, match="Messpunktname darf nicht leer sein"):
+        PointInput.model_validate({"name": " ", "unit": "kWh"})
+
+
+def test_modbus_connection_requires_host_and_register():
+    with pytest.raises(ValueError, match="Host/IP"):
+        MeterInput.model_validate({
+            "name": "Zähler", "meter_number": "M-1", "host": "",
+            "reading_mode": "modbus", "points": [],
+        })
+    with pytest.raises(ValueError, match="Modbus-Register"):
+        MeterInput.model_validate({
+            "name": "Zähler", "meter_number": "M-1", "host": "192.0.2.1",
+            "reading_mode": "modbus", "points": [{"name": "Punkt", "unit": "kWh"}],
+        })

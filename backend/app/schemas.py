@@ -5,6 +5,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 
 
 MeterKind = Literal["strom", "wasser", "gas", "heizung", "luft"]
+ReadingMode = Literal["modbus", "manual"]
 
 
 def _validate_meter_number(value: str) -> str:
@@ -12,6 +13,23 @@ def _validate_meter_number(value: str) -> str:
     if not value:
         raise ValueError("Zählernummer darf nicht leer sein")
     return value
+
+
+def _validate_connection(model):
+    if model.reading_mode == "manual":
+        if model.host.strip():
+            raise ValueError("Bei Ablesezählern muss Host/IP leer bleiben")
+        if model.meter_definition:
+            raise ValueError("Ablesezähler können kein Modbus-Profil verwenden")
+        if any(point.register is not None for point in model.points or []):
+            raise ValueError("Manuelle Messpunkte dürfen kein Modbus-Register enthalten")
+    else:
+        if not model.host.strip():
+            raise ValueError("Host/IP ist für Modbus-Zähler erforderlich")
+        for index, point in enumerate(model.points or [], start=1):
+            if point.register is None:
+                raise ValueError(f"Messpunkt {index}: Modbus-Register ist erforderlich")
+    return model
 
 
 class RegisterConfig(BaseModel):
@@ -41,11 +59,18 @@ class PointInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     id: int | None = Field(default=None, gt=0)
-    name: str = Field(min_length=1, max_length=160)
+    name: str = Field(max_length=160)
     register: RegisterConfig | None = None
     unit: str = Field(default="", max_length=32)
     comment: str = ""
     enabled: bool = True
+
+    @field_validator("name", mode="before")
+    @classmethod
+    def validate_name(cls, value):
+        if not isinstance(value, str) or not value.strip():
+            raise ValueError("Messpunktname darf nicht leer sein")
+        return value.strip()
 
 
 class DeviceInput(BaseModel):
@@ -55,6 +80,8 @@ class DeviceInput(BaseModel):
     name: str = Field(min_length=1, max_length=160)
     meter_number: str = Field(min_length=1, max_length=100)
     kind: MeterKind = "strom"
+    reading_mode: ReadingMode = "modbus"
+    interval_minutes: int = Field(default=15, ge=1, le=10080)
     installation_date: date | None = None
     calibration_years: int | None = Field(default=None, ge=1, le=6)
     host: str = Field(default="", max_length=255)
@@ -70,6 +97,10 @@ class DeviceInput(BaseModel):
     def validate_meter_number(cls, value: str) -> str:
         return _validate_meter_number(value)
 
+    @model_validator(mode="after")
+    def validate_connection(self):
+        return _validate_connection(self)
+
 
 class MeterInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -77,6 +108,8 @@ class MeterInput(BaseModel):
     name: str = Field(min_length=1, max_length=160)
     meter_number: str = Field(min_length=1, max_length=100)
     kind: MeterKind = "strom"
+    reading_mode: ReadingMode = "modbus"
+    interval_minutes: int = Field(default=15, ge=1, le=10080)
     installation_date: date | None = None
     calibration_years: int | None = Field(default=None, ge=1, le=6)
     host: str = Field(default="", max_length=255)
@@ -92,6 +125,10 @@ class MeterInput(BaseModel):
     @classmethod
     def validate_meter_number(cls, value: str) -> str:
         return _validate_meter_number(value)
+
+    @model_validator(mode="after")
+    def validate_connection(self):
+        return _validate_connection(self)
 
 
 class MeterStatusInput(BaseModel):
@@ -125,7 +162,6 @@ class TenantInput(BaseModel):
 
     id: int | None = Field(default=None, gt=0)
     name: str = Field(min_length=1, max_length=160)
-    interval_minutes: int = Field(default=15, ge=1, le=10080)
     user: str | None = None
     comment: str = ""
     sites: list[SiteInput] = Field(default_factory=list)
@@ -141,7 +177,6 @@ class RentalObjectInput(BaseModel):
     floor: str = Field(default="", max_length=80)
     level: str = Field(default="", max_length=80)
     renter_id: int | None = Field(default=None, gt=0)
-    interval_minutes: int = Field(default=15, ge=1, le=10080)
     sites: list[SiteInput] = Field(default_factory=list)
 
 
@@ -243,7 +278,6 @@ class RentalObjectCreateInput(BaseModel):
     floor: str = Field(default="", max_length=80)
     level: str = Field(default="", max_length=80)
     renter_id: int | None = Field(default=None, gt=0)
-    interval_minutes: int = Field(default=15, ge=1, le=10080)
     meter_ids: list[int] | None = Field(default=None)
 
 

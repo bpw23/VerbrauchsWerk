@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import {
   Archive, ArchiveRestore, CalendarClock, ChevronDown, CircleAlert, ClipboardPlus,
-  Copy, Pencil, Plus, RefreshCw, Trash2,
+  Copy, Pencil, Plus, RefreshCw, Trash2, X,
 } from "lucide-react";
 import { api, dateTime } from "./api.js";
 import { Notice, PageHeading } from "./Management.jsx";
@@ -38,6 +38,20 @@ function pointsWithoutIds(points = []) {
   });
 }
 
+function pointForPayload(point, readingMode) {
+  if (readingMode !== "modbus") return { ...point, register: null };
+  const register = point.register || emptyPoint().register;
+  return {
+    ...point,
+    register: {
+      ...register,
+      address: Number(register.address),
+      scale: Number(register.scale),
+      offset: Number(register.offset),
+    },
+  };
+}
+
 function emptyPoint() {
   return {
     name: "",
@@ -61,6 +75,8 @@ function emptyMeter() {
     name: "",
     meter_number: "",
     kind: "strom",
+    reading_mode: "modbus",
+    interval_minutes: 15,
     installation_date: "",
     calibration_years: 5,
     host: "",
@@ -104,9 +120,10 @@ function profileForm(item) {
   };
 }
 
-function PointEditor({ points, onChange }) {
+function PointEditor({ points, onChange, readingMode = "modbus" }) {
   const [sectionOpen, setSectionOpen] = useState(false);
   const [openPoints, setOpenPoints] = useState(() => new Set());
+  const isModbus = readingMode === "modbus";
 
   function togglePoint(key) {
     setOpenPoints((current) => {
@@ -118,7 +135,8 @@ function PointEditor({ points, onChange }) {
   }
 
   function addPoint() {
-    onChange([...points, emptyPoint()]);
+    const point = emptyPoint();
+    onChange([...points, { ...point, register: isModbus ? point.register : null }]);
     setSectionOpen(true);
     setOpenPoints((current) => new Set(current).add(points.length));
   }
@@ -130,13 +148,13 @@ function PointEditor({ points, onChange }) {
   function updateRegister(index, field, value) {
     onChange(points.map((point, current) => current === index ? {
       ...point,
-      register: { ...point.register, [field]: value },
+      register: { ...(point.register || emptyPoint().register), [field]: value },
     } : point));
   }
 
   return <div className="point-editor">
     <div className="panel-heading point-editor-heading"><div><h3>Messpunkte</h3>
-      <p>Register optional; manuelle Messpunkte ohne Modbus konfigurieren.</p></div>
+      <p>{isModbus ? "Modbus-Register und Skalierung je Messpunkt." : "Nur Name und Einheit je Messpunkt."}</p></div>
       <div className="point-editor-actions"><span className="count-pill">{points.length}</span>
         <button type="button" className="button button-secondary" aria-expanded={sectionOpen} onClick={() => setSectionOpen((current) => !current)}>
           {sectionOpen ? "Einklappen" : "Aufklappen"}<ChevronDown size={15} className={sectionOpen ? "rotate-180" : ""} />
@@ -146,6 +164,7 @@ function PointEditor({ points, onChange }) {
       {points.map((point, index) => {
         const pointKey = point.id ?? index;
         const isOpen = openPoints.has(pointKey);
+        const register = point.register || emptyPoint().register;
         return <div className="point-card" key={pointKey}>
           <div className="point-card-heading">
             <button type="button" className="point-card-toggle" aria-expanded={isOpen} onClick={() => togglePoint(pointKey)}>
@@ -156,26 +175,25 @@ function PointEditor({ points, onChange }) {
           {isOpen && <div className="form-grid">
             <label className="field-label">Name<input required maxLength={160} value={point.name} onChange={(event) => updatePoint(index, "name", event.target.value)} /></label>
             <label className="field-label">Einheit<input maxLength={32} value={point.unit} onChange={(event) => updatePoint(index, "unit", event.target.value)} /></label>
-            <label className="checkbox-field form-span-2"><input type="checkbox" checked={!point.register} onChange={(event) => updatePoint(index, "register", event.target.checked ? null : emptyPoint().register)} /> Manueller Messpunkt ohne Modbus</label>
-            {point.register ? <>
-              <label className="field-label">Registeradresse<input required type="number" min={0} max={65535} value={point.register.address} onChange={(event) => updateRegister(index, "address", Number(event.target.value))} /></label>
-              <label className="field-label">Funktion<select value={point.register.function} onChange={(event) => updateRegister(index, "function", event.target.value)}>
+            {isModbus ? <>
+              <label className="field-label">Registeradresse<input required type="number" min={0} max={65535} value={register.address} onChange={(event) => updateRegister(index, "address", Number(event.target.value))} /></label>
+              <label className="field-label">Funktion<select value={register.function} onChange={(event) => updateRegister(index, "function", event.target.value)}>
                 <option value="input">Input Register (FC04)</option><option value="holding">Holding Register (FC03)</option>
               </select></label>
-              <label className="field-label">Datentyp<select value={point.register.data_type} onChange={(event) => updateRegister(index, "data_type", event.target.value)}>
+              <label className="field-label">Datentyp<select value={register.data_type} onChange={(event) => updateRegister(index, "data_type", event.target.value)}>
                 {dataTypes.map((type) => <option value={type} key={type}>{type}</option>)}
               </select></label>
-              <label className="field-label">Byte-Reihenfolge<select value={point.register.endian} onChange={(event) => updateRegister(index, "endian", event.target.value)}>
+              <label className="field-label">Byte-Reihenfolge<select value={register.endian} onChange={(event) => updateRegister(index, "endian", event.target.value)}>
                 <option value="big">Big Endian</option><option value="little">Little Endian</option>
               </select></label>
-              <label className="field-label">Wortreihenfolge<select value={point.register.word_order} onChange={(event) => updateRegister(index, "word_order", event.target.value)}>
+              <label className="field-label">Wortreihenfolge<select value={register.word_order} onChange={(event) => updateRegister(index, "word_order", event.target.value)}>
                 <option value="big">High word first</option><option value="little">Low word first</option>
               </select></label>
-              <label className="field-label">Skalierung<input required type="number" step="any" value={point.register.scale} onChange={(event) => updateRegister(index, "scale", Number(event.target.value))} /></label>
-              <label className="field-label">Offset<input required type="number" step="any" value={point.register.offset} onChange={(event) => updateRegister(index, "offset", Number(event.target.value))} /></label>
-            </> : <p className="field-help form-span-2">Für diesen Punkt werden nur Name, Einheit und der manuell erfasste Messwert benötigt.</p>}
-            <label className="field-label form-span-2">Kommentar<input maxLength={1000} value={point.comment || ""} onChange={(event) => updatePoint(index, "comment", event.target.value)} /></label>
-            <label className="checkbox-field form-span-2"><input type="checkbox" checked={point.enabled} onChange={(event) => updatePoint(index, "enabled", event.target.checked)} /> Messpunkt aktiv</label>
+              <label className="field-label">Skalierung<input required type="number" step="any" value={register.scale} onChange={(event) => updateRegister(index, "scale", Number(event.target.value))} /></label>
+              <label className="field-label">Offset<input required type="number" step="any" value={register.offset} onChange={(event) => updateRegister(index, "offset", Number(event.target.value))} /></label>
+              <label className="field-label form-span-2">Kommentar<input maxLength={1000} value={point.comment || ""} onChange={(event) => updatePoint(index, "comment", event.target.value)} /></label>
+              <label className="checkbox-field form-span-2"><input type="checkbox" checked={point.enabled} onChange={(event) => updatePoint(index, "enabled", event.target.checked)} /> Messpunkt aktiv</label>
+            </> : <p className="field-help form-span-2">Für Ablesezähler werden nur Name und Einheit benötigt.</p>}
           </div>}
         </div>;
       })}
@@ -294,7 +312,7 @@ function ProfileManager({ onError }) {
         <label className="field-label form-span-2">Beschreibung<textarea value={form.description} onChange={(event) => update("description", event.target.value)} /></label>
         <label className="field-label form-span-2">Dokumentations-URL<input type="url" value={form.documentation_url} onChange={(event) => update("documentation_url", event.target.value)} /></label>
         <label className="field-label">Standard-Port<input required type="number" min={1} max={65535} value={form.port} onChange={(event) => update("port", event.target.value)} /></label>
-        <label className="field-label">Standard Unit-ID<input required type="number" min={0} max={255} value={form.unit_id} onChange={(event) => update("unit_id", event.target.value)} /></label>
+        <label className="field-label">Standard-Zähleradresse<input required type="number" min={0} max={255} value={form.unit_id} onChange={(event) => update("unit_id", event.target.value)} /></label>
       </div>
       <PointEditor points={form.points} onChange={(points) => update("points", points)} />
       <div className="form-actions">
@@ -306,7 +324,7 @@ function ProfileManager({ onError }) {
   </div>;
 }
 
-function ManualReadingEditor({ meter }) {
+function ManualReadingModal({ meter, onClose, onSaved }) {
   const points = (meter.points || []).filter((point) => point.id);
   const [pointId, setPointId] = useState("");
   const [timestamp, setTimestamp] = useState(localDateTimeInputValue);
@@ -317,15 +335,8 @@ function ManualReadingEditor({ meter }) {
   const [noticeKind, setNoticeKind] = useState("error");
   const selectedPoint = points.find((point) => String(point.id) === String(pointId));
 
-  useEffect(() => {
-    setPointId("");
-    setTimestamp(localDateTimeInputValue());
-    setValue("");
-    setComment("");
-    setNotice("");
-  }, [meter.id]);
-
-  async function save() {
+  async function save(event) {
+    event.preventDefault();
     if (!pointId || !timestamp || value === "") {
       setNoticeKind("error");
       setNotice("Messpunkt, Datum und Messwert sind erforderlich.");
@@ -350,11 +361,8 @@ function ManualReadingEditor({ meter }) {
           comment,
         }),
       });
-      setNoticeKind("success");
-      setNotice("Manueller Messwert wurde gespeichert.");
-      setValue("");
-      setComment("");
-      setTimestamp(localDateTimeInputValue());
+      onSaved();
+      onClose();
     } catch (reason) {
       setNoticeKind("error");
       setNotice(reason.message);
@@ -363,20 +371,31 @@ function ManualReadingEditor({ meter }) {
     }
   }
 
-  return <div className="manual-reading-editor">
-    <div className="panel-heading"><div><h3>Manuelle Messwerterfassung</h3>
-      <p>Für Zähler ohne digitale Auslese Datum, Uhrzeit und Zählerstand eintragen.</p></div><ClipboardPlus size={18} /></div>
-    {points.length ? <div className="form-grid">
-      <label className="field-label">Messpunkt<select required value={pointId} onChange={(event) => setPointId(event.target.value)}>
-        <option value="">Messpunkt auswählen</option>{points.map((point) => <option value={point.id} key={point.id}>{point.name}{point.unit ? ` (${point.unit})` : ""}</option>)}
-      </select></label>
-      <label className="field-label">Datum und Uhrzeit<input required type="datetime-local" value={timestamp} onChange={(event) => setTimestamp(event.target.value)} /></label>
-      <label className="field-label">Messwert<input required type="number" step="any" value={value} onChange={(event) => setValue(event.target.value)} /></label>
-      <label className="field-label">Einheit<input readOnly value={selectedPoint?.unit || ""} placeholder="Aus Messpunkt" /></label>
-      <label className="field-label form-span-2">Kommentar<input maxLength={1000} value={comment} onChange={(event) => setComment(event.target.value)} /></label>
-    </div> : <p className="field-help">Speichere den Zähler zuerst mit mindestens einem Messpunkt.</p>}
-    <div className="form-actions"><button type="button" className="button button-secondary" disabled={busy || !points.length} onClick={save}><ClipboardPlus size={15} />{busy ? "Wird gespeichert…" : "Messwert speichern"}</button></div>
-    <Notice text={notice} kind={noticeKind} />
+  return <div className="modal-backdrop" onMouseDown={(event) => {
+    if (event.target === event.currentTarget) onClose();
+  }}>
+    <div className="modal-card" role="dialog" aria-modal="true" aria-labelledby="manual-reading-title">
+      <div className="panel-heading"><div><h2 id="manual-reading-title">Manuellen Messwert erfassen</h2>
+        <p>{meter.name} · Zählernummer {meter.meter_number}</p></div>
+        <button type="button" className="icon-button" aria-label="Dialog schließen" onClick={onClose}><X size={18} /></button></div>
+      {points.length ? <form onSubmit={save}>
+        <div className="form-grid">
+          <label className="field-label">Messpunkt<select required autoFocus value={pointId} onChange={(event) => setPointId(event.target.value)}>
+            <option value="">Messpunkt auswählen</option>{points.map((point) => <option value={point.id} key={point.id}>{point.name}{point.unit ? ` (${point.unit})` : ""}</option>)}
+          </select></label>
+          <label className="field-label">Datum und Uhrzeit<input required type="datetime-local" value={timestamp} onChange={(event) => setTimestamp(event.target.value)} /></label>
+          <label className="field-label">Messwert<input required type="number" step="any" value={value} onChange={(event) => setValue(event.target.value)} /></label>
+          <label className="field-label">Einheit<input readOnly value={selectedPoint?.unit || ""} placeholder="Aus Messpunkt" /></label>
+          <label className="field-label form-span-2">Kommentar<input maxLength={1000} value={comment} onChange={(event) => setComment(event.target.value)} /></label>
+        </div>
+        <Notice text={notice} kind={noticeKind} />
+        <div className="form-actions"><button type="button" className="button button-secondary" onClick={onClose}>Abbrechen</button>
+          <button className="button button-primary" disabled={busy}><ClipboardPlus size={15} />{busy ? "Wird gespeichert…" : "Messwert speichern"}</button></div>
+      </form> : <>
+        <p className="field-help">Dieser Zähler hat keine gespeicherten Messpunkte. Bearbeite den Zähler und füge zuerst einen Messpunkt hinzu.</p>
+        <div className="form-actions"><button type="button" className="button button-secondary" onClick={onClose}>Schließen</button></div>
+      </>}
+    </div>
   </div>;
 }
 
@@ -417,12 +436,14 @@ function MeterFilter({ meters, value, onChange }) {
 
   return <div className="field-label compact-label searchable-select meter-filter">
     <span>Zähler filtern</span>
-    <input aria-label="Zählernummer suchen" role="combobox" aria-autocomplete="list" aria-expanded={open} placeholder="Zählernummer suchen…" value={query}
-      onFocus={() => { setOpen(true); setQuery(""); setActiveIndex(0); }}
-      onChange={(event) => { setQuery(event.target.value); setOpen(true); setActiveIndex(0); }}
-      onBlur={() => { setOpen(false); setQuery(selected.label); }}
-      onKeyDown={handleKeyDown} />
-    <button type="button" className="searchable-select-toggle" tabIndex={-1} aria-label="Zählerfilter öffnen" onMouseDown={(event) => event.preventDefault()} onClick={() => { setQuery(""); setOpen((current) => !current); setActiveIndex(0); }}><ChevronDown size={16} /></button>
+    <div className="searchable-input-wrap">
+      <input aria-label="Zählernummer suchen" role="combobox" aria-autocomplete="list" aria-expanded={open} placeholder="Zählernummer suchen…" value={query}
+        onFocus={() => { setOpen(true); setQuery(""); setActiveIndex(0); }}
+        onChange={(event) => { setQuery(event.target.value); setOpen(true); setActiveIndex(0); }}
+        onBlur={() => { setOpen(false); setQuery(selected.label); }}
+        onKeyDown={handleKeyDown} />
+      <button type="button" className="searchable-select-toggle" tabIndex={-1} aria-label="Zählerfilter öffnen" onMouseDown={(event) => event.preventDefault()} onClick={() => { setQuery(""); setOpen((current) => !current); setActiveIndex(0); }}><ChevronDown size={16} /></button>
+    </div>
     {open && <div className="searchable-dropdown" role="listbox" onMouseDown={(event) => event.preventDefault()}>
       {filtered.map((option, index) => <button type="button" role="option" aria-selected={option.key === value} className={`searchable-option ${index === activeIndex ? "active" : ""}`} key={option.key} onClick={() => choose(option)}>{option.label}</button>)}
       {!filtered.length && <div className="searchable-empty">Kein Zähler gefunden.</div>}
@@ -438,6 +459,7 @@ function MeterManager({ onError }) {
   const [editingId, setEditingId] = useState(null);
   const [meterFilter, setMeterFilter] = useState("all");
   const [statusBusyId, setStatusBusyId] = useState(null);
+  const [readingMeter, setReadingMeter] = useState(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
@@ -486,6 +508,8 @@ function MeterManager({ onError }) {
       ...item,
       meter_number: item.meter_number || "",
       kind: item.meter_definition ? kindForProfile(item.meter_definition, item.kind) : item.kind || "strom",
+      reading_mode: item.reading_mode || "modbus",
+      interval_minutes: item.interval_minutes || 15,
       installation_date: item.installation_date || "",
       calibration_years: item.calibration_years || 5,
       host: item.host || "",
@@ -503,6 +527,8 @@ function MeterManager({ onError }) {
       name: `${item.name} (Kopie)`,
       meter_number: "",
       kind: item.meter_definition ? kindForProfile(item.meter_definition, item.kind) : item.kind || "strom",
+      reading_mode: item.reading_mode || "modbus",
+      interval_minutes: item.interval_minutes || 15,
       installation_date: "",
       calibration_years: item.calibration_years || 5,
       host: item.host || "",
@@ -516,6 +542,19 @@ function MeterManager({ onError }) {
     });
     setNoticeKind("success");
     setNotice("Konfiguration kopiert. Bitte Zählernummer eintragen und die Kopie speichern.");
+  }
+
+  function selectReadingMode(mode) {
+    setForm((current) => ({
+      ...current,
+      reading_mode: mode,
+      host: mode === "manual" ? "" : current.host,
+      meter_definition: mode === "manual" ? "" : current.meter_definition,
+      points: current.points.map((point) => ({
+        ...point,
+        register: mode === "modbus" ? (point.register || emptyPoint().register) : null,
+      })),
+    }));
   }
 
   function selectProfile(key) {
@@ -540,6 +579,8 @@ function MeterManager({ onError }) {
       name: form.name,
       meter_number: form.meter_number.trim(),
       kind: form.kind,
+      reading_mode: form.reading_mode,
+      interval_minutes: Number(form.interval_minutes),
       installation_date: form.installation_date || null,
       calibration_years: form.calibration_years ? Number(form.calibration_years) : null,
       host: form.host.trim(),
@@ -549,15 +590,7 @@ function MeterManager({ onError }) {
       rental_object_id: form.rental_object_id ? Number(form.rental_object_id) : null,
       enabled: form.enabled,
       comment: form.comment,
-      points: form.points.map((point) => ({
-        ...point,
-        register: {
-          ...point.register,
-          address: Number(point.register.address),
-          scale: Number(point.register.scale),
-          offset: Number(point.register.offset),
-        },
-      })),
+      points: form.points.map((point) => pointForPayload(point, form.reading_mode)),
     };
     try {
       if (editingId) await api(`/meters/${editingId}`, { method: "PUT", body: JSON.stringify(payload) });
@@ -608,7 +641,8 @@ function MeterManager({ onError }) {
     }
   }
 
-  return <div className="management-layout">
+  return <>
+    <div className="management-layout">
     <form className="panel management-form" onSubmit={submit}>
       <div className="panel-heading"><div><h2>{editingId ? "Zähler bearbeiten" : "Neuen Zähler anlegen"}</h2>
         <p>Verbindung, Mietobjekt und Messpunkte über Felder konfigurieren.</p></div><span className="panel-icon"><Plus size={18} /></span></div>
@@ -623,20 +657,25 @@ function MeterManager({ onError }) {
         <label className="field-label"><span className="meter-kind-label"><MeterKindIcon kind={form.kind} />Zählerart</span><select required disabled={Boolean(form.meter_definition)} value={form.kind} onChange={(event) => update("kind", event.target.value)}>
           {meterKinds.map((kind) => <option value={kind.value} key={kind.value}>{kind.label}</option>)}
         </select>{form.meter_definition && <span className="field-help">Wird vom ausgewählten Zählerprofil übernommen.</span>}</label>
+        <label className="field-label">Erfassungsart<select value={form.reading_mode} onChange={(event) => selectReadingMode(event.target.value)}>
+          <option value="modbus">Modbus-Zähler</option><option value="manual">Ablesezähler</option>
+        </select></label>
         <label className="field-label">Mietobjekt<select value={form.rental_object_id} onChange={(event) => update("rental_object_id", event.target.value)}>
           <option value="">Nicht zugeordnet</option>{objects.map((item) => <option value={item.id} key={item.id}>{item.name}</option>)}
         </select></label>
-        <label className="field-label">Zählerprofil<select value={form.meter_definition} onChange={(event) => selectProfile(event.target.value)}>
-          <option value="">Ohne Profil</option>{profiles.map((item) => <option value={item.key} key={item.key}>{item.name}</option>)}
-        </select></label>
-        <label className="field-label">Host / IP<input maxLength={255} value={form.host || ""} onChange={(event) => update("host", event.target.value)} placeholder="Für reine manuelle Zähler leer lassen" /></label>
-        <label className="field-label">Port<input required type="number" min={1} max={65535} value={form.port} onChange={(event) => update("port", event.target.value)} /></label>
-        <label className="field-label">Unit-ID<input required type="number" min={0} max={255} value={form.unit_id} onChange={(event) => update("unit_id", event.target.value)} /></label>
+        {form.reading_mode === "modbus" && <>
+          <label className="field-label">Zählerprofil<select value={form.meter_definition} onChange={(event) => selectProfile(event.target.value)}>
+            <option value="">Ohne Profil</option>{profiles.map((item) => <option value={item.key} key={item.key}>{item.name}</option>)}
+          </select></label>
+          <label className="field-label">Host / IP<input required maxLength={255} value={form.host || ""} onChange={(event) => update("host", event.target.value)} /></label>
+          <label className="field-label">Port<input required type="number" min={1} max={65535} value={form.port} onChange={(event) => update("port", event.target.value)} /></label>
+          <label className="field-label">Zähleradresse<input required type="number" min={0} max={255} value={form.unit_id} onChange={(event) => update("unit_id", event.target.value)} /></label>
+          <label className="field-label">Abfrageintervall in Minuten<input required type="number" min={1} max={10080} value={form.interval_minutes} onChange={(event) => update("interval_minutes", event.target.value)} /></label>
+        </>}
         <label className="field-label form-span-2">Kommentar<textarea value={form.comment || ""} onChange={(event) => update("comment", event.target.value)} /></label>
         <label className="checkbox-field form-span-2"><input type="checkbox" checked={form.enabled} onChange={(event) => update("enabled", event.target.checked)} /> Zähler aktiv</label>
       </div>
-      <PointEditor points={form.points} onChange={(points) => update("points", points)} />
-      {editingId && <ManualReadingEditor meter={form} />}
+      <PointEditor points={form.points} onChange={(points) => update("points", points)} readingMode={form.reading_mode} />
       <p className="field-help">Entfernte Messpunkte werden beim Speichern gelöscht. Bestehende Messwerte eines entfernten Punktes werden ebenfalls entfernt.</p>
       <div className="form-actions">
         {editingId && <button type="button" className="button button-secondary" onClick={reset}>Abbrechen</button>}
@@ -650,13 +689,13 @@ function MeterManager({ onError }) {
       {loading ? <div className="table-empty">Zähler werden geladen…</div> : <div className="management-list">
         {visibleMeters.map((item) => <div className="management-row" key={item.id}>
           <div><strong className="meter-kind-label"><MeterKindIcon kind={item.kind} />{item.name}</strong>
-            <span>{item.rental_object || "Nicht zugeordnet"} · {item.host ? `${item.host}:${item.port}` : "Manuelle Erfassung"} / Unit {item.unit_id}</span>
+            <span>{item.rental_object || "Nicht zugeordnet"} · {item.reading_mode === "manual" ? "Ablesezähler" : `Modbus · ${item.host}:${item.port} · Adresse ${item.unit_id}`}</span>
             <span className="meter-number-line">Nr. {item.meter_number || "—"}
               {item.is_expired && <span className="meter-expired-badge"><CircleAlert size={15} /><CalendarClock size={15} /> Tauschdatum erreicht</span>}
             </span>
-            <span>Installiert: {item.installation_date || "—"} · Geeicht für {item.calibration_years || "—"} Jahre · Tauschdatum: {item.replacement_date || "—"}</span></div>
+            <span>Installiert: {item.installation_date || "—"} · Geeicht für {item.calibration_years || "—"} Jahre · Tauschdatum: {item.replacement_date || "—"} · {item.reading_mode === "modbus" ? `Intervall: ${item.interval_minutes} min` : "Manuelle Erfassung"}</span></div>
           <div className="row-actions">
-            <button type="button" className="icon-button" aria-label="Manuellen Messwert erfassen" title="Messwert erfassen" onClick={() => edit(item)}><ClipboardPlus size={16} /></button>
+            {item.reading_mode === "manual" && <button type="button" className="icon-button" aria-label="Manuellen Messwert erfassen" title="Messwert erfassen" onClick={() => setReadingMeter(item)}><ClipboardPlus size={16} /></button>}
             <button type="button" className="icon-button" aria-label="Zähler als ausgebaut markieren" title="Als ausgebaut markieren" disabled={statusBusyId === item.id} onClick={() => setDecommissioned(item, true)}><Archive size={16} /></button>
             <button type="button" className="icon-button" aria-label="Zähler kopieren" title="Kopieren" onClick={() => copyMeter(item)}><Copy size={16} /></button>
             <button type="button" className="icon-button" aria-label="Zähler bearbeiten" title="Bearbeiten" onClick={() => edit(item)}><Pencil size={16} /></button>
@@ -682,7 +721,17 @@ function MeterManager({ onError }) {
         </div>
       </div>
     </div>
-  </div>;
+    </div>
+    {readingMeter && <ManualReadingModal
+      key={readingMeter.id}
+      meter={readingMeter}
+      onClose={() => setReadingMeter(null)}
+      onSaved={() => {
+        setNoticeKind("success");
+        setNotice("Manueller Messwert wurde gespeichert.");
+      }}
+    />}
+  </>;
 }
 
 export function MeterManagement({ onError }) {

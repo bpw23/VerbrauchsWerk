@@ -170,12 +170,14 @@ function SearchableRenterSelect({ items, value, onChange }) {
 
   return <div className="field-label compact-label searchable-select">
     <span>Mieter</span>
-    <input aria-label="Mieter nach Namen suchen" role="combobox" aria-autocomplete="list" aria-expanded={open} placeholder="Name suchen…" value={query}
-      onFocus={() => { setOpen(true); setQuery(""); setActiveIndex(0); }}
-      onChange={(event) => { setQuery(event.target.value); setOpen(true); setActiveIndex(0); }}
-      onBlur={() => { setOpen(false); setQuery(selected?.name || ""); }}
-      onKeyDown={handleKeyDown} />
-    <button type="button" className="searchable-select-toggle" tabIndex={-1} aria-label="Mieterauswahl öffnen" onMouseDown={(event) => event.preventDefault()} onClick={() => { setQuery(""); setOpen((current) => !current); setActiveIndex(0); }}><ChevronDown size={16} /></button>
+    <div className="searchable-input-wrap">
+      <input aria-label="Mieter nach Namen suchen" role="combobox" aria-autocomplete="list" aria-expanded={open} placeholder="Name suchen…" value={query}
+        onFocus={() => { setOpen(true); setQuery(""); setActiveIndex(0); }}
+        onChange={(event) => { setQuery(event.target.value); setOpen(true); setActiveIndex(0); }}
+        onBlur={() => { setOpen(false); setQuery(selected?.name || ""); }}
+        onKeyDown={handleKeyDown} />
+      <button type="button" className="searchable-select-toggle" tabIndex={-1} aria-label="Mieterauswahl öffnen" onMouseDown={(event) => event.preventDefault()} onClick={() => { setQuery(""); setOpen((current) => !current); setActiveIndex(0); }}><ChevronDown size={16} /></button>
+    </div>
     {open && <div className="searchable-dropdown" role="listbox" onMouseDown={(event) => event.preventDefault()}>
       {current.length > 0 && <><div className="searchable-group-label">Mieter</div>{current.map(renderOption)}</>}
       {former.length > 0 && <><div className="searchable-group-label">Ältere Mieter</div>{former.map(renderOption)}</>}
@@ -330,7 +332,7 @@ function Dashboard({ onError }) {
   const visibleObjects = rentalObjects.filter((item) =>
     !selectedRenter || !item.renter_id || String(item.renter_id) === String(selectedRenter.id)
   );
-  const selected = selectedObject || selectedRenter;
+  const selectedMeter = meters.find((item) => String(item.id) === meterFilter);
 
   function changeRenter(key) {
     setSelectedRenterKey(key);
@@ -354,7 +356,7 @@ function Dashboard({ onError }) {
         </select></label>
         <label className="field-label year-field">Jahr<input type="number" min={2000} max={2100} required value={year} onChange={(event) => setYear(event.target.value)} /></label>
         <label className="field-label">Zähler<select value={meterFilter} onChange={(event) => setMeterFilter(event.target.value)}><option value="all">Alle Zähler</option>{meters.map((meter) => <option value={meter.id} key={meter.id}>{meter.name} · Nr. {meter.meter_number || "—"}</option>)}</select></label>
-        <span className="refresh-note">{selected?.interval_minutes ? `Abfrageintervall: alle ${selected.interval_minutes} Minuten` : ""}</span>
+        <span className="refresh-note">{selectedMeter?.reading_mode === "modbus" ? `Abfrageintervall: alle ${selectedMeter.interval_minutes} Minuten` : ""}</span>
       </div>
       <div className="stats-grid">
         <StatCard icon={<Gauge />} label="Zähler" value={meters.length} detail="im ausgewählten Filter" />

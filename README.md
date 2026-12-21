@@ -12,6 +12,9 @@ Backend, SQLite, einem React-/Tailwind-Frontend und einem Debian-Installer.
 - Mieter mit Adresse, Kontaktdaten und mehreren Lesezugängen in der Datenbank anlegen.
 - Zähler mit Zählernummer, Zählerart, Formularfeldern und Dropdowns für Verbindung,
   Mietobjekt und Messpunkte konfigurieren und kopieren.
+- zwischen Modbus-Zähler und Ablesezähler wählen; bei Modbus sind Host, Port,
+  Zähleradresse, Profil und Register sichtbar, bei Ablesezählern nur Messpunktname und Einheit.
+- Abfrageintervall ausschließlich am Modbus-Zähler hinterlegen (Standard: 15 Minuten).
 - Installationsdatum und Eichfrist (1–6 Jahre) je Zähler verwalten; das Tauschdatum
   wird automatisch berechnet und erreichtes Ablaufdatum markiert.
 - Manuelle Messwerte mit Datum und Uhrzeit für Zähler ohne digitale Auslese erfassen.
@@ -25,7 +28,6 @@ Backend, SQLite, einem React-/Tailwind-Frontend und einem Debian-Installer.
 - Erzeugte Abrechnungen einschließlich PDF in der Datenbank speichern und später
   erneut herunterladen; Abrechnungszeiträume werden auf Einzugs- und Auszugsdatum
   begrenzt.
-- Individuelles Erfassungsintervall je Mieter oder Mietobjekt.
 - Modbus-TCP-Abfrage von Holding- und Input-Registern; Werte werden als
   `uint16`, `int16`, `uint32`, `int32`, `uint64`, `int64`, `float32` oder
   `float64` dekodiert und skaliert gespeichert.
@@ -65,8 +67,9 @@ Melde dich als Admin an und öffne **Zähler**. Dort werden vorhandene Zähler u
 ihre Messpunkte über Eingabefelder und Dropdowns konfiguriert. Zählernummer ist
 Pflichtangabe; die Zählerart wird bei einem ausgewählten Profil aus diesem übernommen.
 Installationsdatum und die Eichfrist von 1 bis 6 Jahren bestimmen das automatische
-Tauschdatum. Host/IP kann leer bleiben, wenn Messwerte manuell erfasst werden;
-manuelle Messpunkte benötigen dann kein Modbus-Register.
+Tauschdatum. Die Erfassungsart bestimmt das Formular: Modbus-Zähler benötigen Host/IP,
+Port, Zähleradresse und Register; Ablesezähler benötigen nur Messpunktname und Einheit.
+Das Abfrageintervall wird ausschließlich am Zähler gespeichert (Standard: 15 Minuten).
 Der suchbare Filter über **Vorhandene Zähler** listet aktive Zähler nach Zählernummer;
 ausgemusterte Zähler stehen separat darunter. Das Kopieren-Symbol übernimmt die
 Konfiguration in einen neuen Datensatz, dessen Nummer vor dem Speichern einzutragen ist.
@@ -83,7 +86,9 @@ Datums löscht keine Objekte oder Messwerte.
 Unter **Einstellungen → Verwaltung** kann ein Admin die auf allen Rechnungen erscheinende
 Absenderadresse pflegen. Unter **Abrechnungen** können für jeden Mieter monatliche PDFs für einen
 wählbaren Monat oder ein Jahres-PDF für das gewählte Jahr erzeugt werden. Kopf-
-und Fußtext sind je Abrechnung frei editierbar. Das Jahres-PDF umfasst nur den
+und Fußtext sind je Abrechnung frei editierbar. Die PDFs tragen die Überschrift
+„Energieabrechnung …“, den Abrechnungsempfänger links und den Rechnungssteller rechts.
+Das Jahres-PDF umfasst nur den
 Zeitraum, in dem der Mieter im Mietobjekt wohnte; eine Abrechnung außerhalb von
 Einzugs- und Auszugsdatum wird abgelehnt. Erzeugte PDFs und ihre Metadaten werden
 in der Datenbank gespeichert und können aus der Abrechnungshistorie erneut
@@ -121,10 +126,10 @@ zugeordnet werden. `register` beschreibt den Registerpunkt:
 }
 ```
 
-Für manuelle Messpunkte kann `register` weggelassen werden. Die Beispieladressen sind Platzhalter. Vor der Inbetriebnahme müssen
+Bei Ablesezählern wird `register` nicht verwendet. Die Beispieladressen sind Platzhalter. Vor der Inbetriebnahme müssen
 Registeradresse, Funktion, Datentyp, Skalierung und ggf. Wortreihenfolge anhand
 des Handbuchs und der Modbus-Einstellungen des konkreten Zählers geprüft
-werden. Geräte werden über IP/Hostname, TCP-Port und Unit-ID konfiguriert.
+werden. Geräte werden über IP/Hostname, TCP-Port und Zähleradresse (`unit_id`) konfiguriert.
 
 Unter **Mieter** kann ein Admin Personendaten sowie den primären Benutzername und
 Passwort eines Lesezugangs anlegen. Unter **Mietobjekte** wird dieser Mieter einem
@@ -152,8 +157,8 @@ Anwendung nicht unverschlüsselt über ein öffentliches Netz betreiben.
 
 ## Betriebshinweise und Grenzen
 
-- Die Polling-Schleife prüft alle 10 Sekunden, ob ein Mieter aufgrund seines
-  Intervalls fällig ist. Die Abfragen eines Mieters erfolgen nacheinander.
+- Die Polling-Schleife prüft jeden Modbus-Zähler unabhängig nach seinem eigenen
+  Intervall (Standard: 15 Minuten). Ablesezähler werden nicht per Modbus abgefragt.
 - Modbus-TCP bietet selbst keine Verschlüsselung oder Authentifizierung.
   Geräteports sollten daher nur in einem vertrauenswürdigen, segmentierten
   Netzwerk erreichbar sein.

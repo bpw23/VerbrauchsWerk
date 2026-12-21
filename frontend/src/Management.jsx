@@ -31,7 +31,6 @@ const emptyRentalObject = {
   level: "",
   floor: "",
   renter_id: "",
-  interval_minutes: 15,
   meter_ids: [],
 };
 
@@ -238,7 +237,6 @@ export function RentalObjectManagement({ onError }) {
       level: form.level,
       floor: form.floor,
       renter_id: form.renter_id ? Number(form.renter_id) : null,
-      interval_minutes: Number(form.interval_minutes),
       meter_ids: form.meter_ids.map(Number),
     };
     try {
@@ -292,7 +290,6 @@ export function RentalObjectManagement({ onError }) {
             <option value="">Keine Mieterzuordnung</option>
             {renters.map((renter) => <option value={renter.id} key={renter.id}>{renter.first_name} {renter.last_name} ({renter.username}){renter.is_former ? " · älterer Mieter" : ""}</option>)}
           </select></label>
-          <label className="field-label">Intervall in Minuten<input required type="number" min={1} max={10080} value={form.interval_minutes} onChange={(event) => update("interval_minutes", event.target.value)} /></label>
           <label className="field-label form-span-2">Zähler zuordnen<select multiple value={form.meter_ids.map(String)} onChange={(event) => update("meter_ids", Array.from(event.target.selectedOptions, (option) => Number(option.value)))}>
             {meters.map((meter) => <option value={meter.id} key={meter.id}>{meter.name} · Nr. {meter.meter_number || "—"} · {meter.host}</option>)}
           </select><span className="field-help">Mehrfachauswahl mit Strg/Cmd. Nicht ausgewählte Zähler werden aus diesem Objekt entfernt.</span></label>
