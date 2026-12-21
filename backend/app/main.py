@@ -20,7 +20,7 @@ from .models import (
     Reading, RentalObject, Renter, Site, Tenant, User, utc_now,
 )
 from .modbus import poll_device
-from .invoicing import MONTH_NAMES, build_invoice_pdf
+from .invoicing import APP_VERSION, MONTH_NAMES, build_invoice_pdf
 from .schemas import (
     AdminSetupInput,
     ConfigurationInput,
@@ -400,6 +400,8 @@ def _replacement_date(item: Device) -> date | None:
 
 def _meter_payload(item: Device) -> dict:
     site = item.site
+    rental_object = site.rental_object
+    renter = rental_object.renter if rental_object else None
     replacement_date = _replacement_date(item)
     return {
         "id": item.id,
@@ -420,7 +422,9 @@ def _meter_payload(item: Device) -> dict:
         "unit_id": item.unit_id,
         "meter_definition": item.meter_definition.key if item.meter_definition else None,
         "rental_object_id": site.rental_object_id,
-        "rental_object": site.rental_object.name if site.rental_object else None,
+        "rental_object": rental_object.name if rental_object else None,
+        "renter_id": rental_object.renter_id if rental_object else None,
+        "renter": f"{renter.first_name} {renter.last_name}" if renter else None,
         "tenant_id": site.tenant_id,
         "site_id": site.id,
         "site": site.name,
@@ -439,7 +443,7 @@ def _meter_payload(item: Device) -> dict:
 
 def _meter_query():
     return select(Device).options(
-        joinedload(Device.site).joinedload(Site.rental_object),
+        joinedload(Device.site).joinedload(Site.rental_object).joinedload(RentalObject.renter),
         joinedload(Device.meter_definition),
         joinedload(Device.points),
     )
@@ -507,7 +511,7 @@ async def lifespan(_app: FastAPI):
         pass
 
 
-app = FastAPI(title="VerbrauchsWerk API", version="0.1.0", lifespan=lifespan)
+app = FastAPI(title="VerbrauchsWerk API", version=APP_VERSION, lifespan=lifespan)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=os.getenv("CORS_ORIGINS", "http://localhost:5173").split(","),
@@ -1255,6 +1259,25 @@ def _readings_query(user: User):
     return query
 
 
+def _reading_payload(row) -> dict:
+    reading, point, device, site, tenant, rental_object, _renter = row
+    return {
+        "id": reading.id,
+        "timestamp": _utc(reading.timestamp).isoformat(),
+        "value": reading.value,
+        "unit": point.unit,
+        "comment": reading.comment,
+        "tenant_id": tenant.id,
+        "tenant": rental_object.name if rental_object else tenant.name,
+        "rental_object_id": rental_object.id if rental_object else None,
+        "site": site.name,
+        "device": device.name,
+        "device_id": device.id,
+        "point_id": point.id,
+        "point": point.name,
+    }
+
+
 @app.get("/api/readings")
 def list_readings(
     tenant_id: int | None = None,
@@ -1281,21 +1304,18 @@ def list_readings(
     if until is not None:
         query = query.where(Reading.timestamp < _db_datetime(until, db))
     rows = db.execute(query.order_by(Reading.timestamp.desc()).limit(limit)).all()
-    return [{
-        "id": reading.id,
-        "timestamp": _utc(reading.timestamp).isoformat(),
-        "value": reading.value,
-        "unit": point.unit,
-        "comment": reading.comment,
-        "tenant_id": tenant.id,
-        "tenant": rental_object.name if rental_object else tenant.name,
-        "rental_object_id": rental_object.id if rental_object else None,
-        "site": site.name,
-        "device": device.name,
-        "device_id": device.id,
-        "point_id": point.id,
-        "point": point.name,
-    } for reading, point, device, site, tenant, rental_object, _renter in rows]
+    return [_reading_payload(row) for row in rows]
+
+
+@app.get("/api/meters/{meter_id}/values")
+def list_meter_values(
+    meter_id: int,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    query = _readings_query(user).where(Device.id == meter_id)
+    rows = db.execute(query.order_by(Reading.timestamp.asc())).all()
+    return [_reading_payload(row) for row in rows]
 
 
 @app.get("/api/consumption/monthly")

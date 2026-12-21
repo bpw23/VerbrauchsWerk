@@ -178,6 +178,6 @@ Anwendung nicht unverschlüsselt über ein öffentliches Netz betreiben.
 
 ## Herkunft
 
-© 2026 by B. Prins-Wißgott. Originalautor: BPW, Copyright (c) 2026 BPW. Siehe [`license.md`](license.md).
+© 2026 by B. Prins-Wißgott. Siehe [`license.md`](license.md).
 Nachfolgende Beiträge und Änderungen sind von der ursprünglichen Urheberschaft
 zu unterscheiden.

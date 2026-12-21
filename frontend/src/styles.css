@@ -287,3 +287,33 @@ td:first-child { align-items: center; color: #35465e; display: flex; gap: 8px; f
 .danger-zone .panel-heading { margin-bottom: 12px; }
 .chart-mode-switch { flex: 0 0 auto; }
 .copyright span { color: #a0a9b5; }
+.meter-list-main { align-items: center; display: grid; flex: 1; gap: 14px; grid-template-columns: minmax(250px, 1.25fr) minmax(190px, 1fr) minmax(210px, .9fr); min-width: 0; }
+.meter-list-title { align-items: center; display: flex; flex-wrap: wrap; gap: 7px; }
+.meter-list-title > svg { color: #287d69; flex: 0 0 auto; }
+.meter-list-title strong { color: #35465e; font-size: 13px; }
+.meter-list-number { color: #718096; font-size: 11px; white-space: nowrap; }
+.meter-list-meta { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.meter-list-meta span, .meter-list-dates > span { color: #8995a6; display: block; font-size: 11px; line-height: 1.45; }
+.meter-list-dates { background: #f7f9fb; border: 1px solid #e7ecf2; border-radius: 7px; display: flex; flex-direction: column; gap: 3px; padding: 7px 9px; }
+.management-row .meter-expired-badge { display: inline-flex; }
+.meter-values-link { align-items: center; background: transparent; border: 0; color: #287d69; display: inline-flex; font-size: 11px; gap: 4px; padding: 0; text-decoration: underline; white-space: nowrap; }
+.meter-values-link:hover { color: #206b59; }
+.meter-values-content { display: flex; flex-direction: column; gap: 14px; }
+.meter-values-point { max-width: 420px; }
+.meter-values-toolbar { align-items: center; display: flex; gap: 12px; justify-content: space-between; }
+.meter-values-toolbar > span { color: #8995a6; font-size: 11px; }
+.meter-values-chart { height: 320px; width: 100%; }
+.meter-values-zoom { display: grid; gap: 16px; grid-template-columns: 1fr 1fr; }
+.meter-values-zoom label { color: #495971; display: flex; flex-direction: column; font-size: 11px; gap: 6px; }
+.meter-values-zoom input { accent-color: #287d69; width: 100%; }
+@media (max-width: 1100px) {
+  .meter-list-main { grid-template-columns: 1fr 1fr; }
+  .meter-list-dates { grid-column: 1 / -1; }
+}
+@media (max-width: 720px) {
+  .meter-list-main { grid-template-columns: 1fr; }
+  .meter-list-dates { grid-column: auto; }
+  .meter-values-chart { height: 240px; }
+  .meter-values-toolbar { align-items: flex-start; flex-direction: column; }
+  .meter-values-zoom { grid-template-columns: 1fr; }
+}

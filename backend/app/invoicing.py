@@ -2,10 +2,13 @@ from io import BytesIO
 from xml.sax.saxutils import escape
 
 from reportlab.lib import colors
-from reportlab.lib.pagesizes import A4, landscape
+from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import mm
 from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+
+
+APP_VERSION = "0.1.0"
 
 
 MONTH_NAMES = [
@@ -36,7 +39,7 @@ def _status_text(row: dict) -> str:
 
 def build_invoice_pdf(data: dict) -> bytes:
     yearly = data["invoice_type"] == "yearly"
-    pagesize = landscape(A4) if yearly else A4
+    pagesize = A4
     buffer = BytesIO()
     document = SimpleDocTemplate(
         buffer,
@@ -133,7 +136,7 @@ def build_invoice_pdf(data: dict) -> bytes:
         table_data.append(empty_row)
 
     if yearly:
-        widths = [30 * mm, 34 * mm, 40 * mm, 20 * mm, 22 * mm, 17 * mm, 25 * mm]
+        widths = [25 * mm, 30 * mm, 35 * mm, 18 * mm, 20 * mm, 16 * mm, 36 * mm]
     else:
         widths = [28 * mm, 32 * mm, 42 * mm, 21 * mm, 17 * mm, 25 * mm]
     table = Table(table_data, colWidths=widths, repeatRows=1)
@@ -155,11 +158,12 @@ def build_invoice_pdf(data: dict) -> bytes:
         canvas.saveState()
         width, _height = doc.pagesize
         canvas.setFont("Helvetica", 7)
-        canvas.drawString(15 * mm, 7 * mm, f"Seite {doc.page}")
+        canvas.drawString(15 * mm, 7 * mm, f"VerbrauchsWerk Version {APP_VERSION} - © 2026 by BPW")
+        canvas.drawRightString(width - 15 * mm, 7 * mm, f"Seite {doc.page}")
         if data.get("footer_text"):
             footer = Paragraph(_text(data["footer_text"]), small)
-            footer.wrap(width - 30 * mm, 20 * mm)
-            footer.drawOn(canvas, 15 * mm, 12 * mm)
+            footer.wrap(width - 30 * mm, 18 * mm)
+            footer.drawOn(canvas, 15 * mm, 13 * mm)
         canvas.restoreState()
 
     document.build(story, onFirstPage=draw_footer, onLaterPages=draw_footer)

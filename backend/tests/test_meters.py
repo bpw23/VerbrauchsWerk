@@ -16,6 +16,7 @@ from app.main import (
     create_rental_object,
     list_consumption_renters,
     list_meters,
+    list_meter_values,
     list_readings,
     list_rental_objects,
     monthly_consumption,
@@ -23,7 +24,7 @@ from app.main import (
     update_meter_status,
     update_rental_object,
 )
-from app.models import Device, MeterDefinition, Reading, RentalObject, Renter, Site, Tenant, User
+from app.models import Device, MeterDefinition, MeasurementPoint, Reading, RentalObject, Renter, Site, Tenant, User
 from app.schemas import ManualReadingInput, MeterInput, MeterStatusInput, PointInput, RentalObjectCreateInput
 
 
@@ -395,3 +396,32 @@ def test_modbus_connection_requires_host_and_register():
             "name": "Zähler", "meter_number": "M-1", "host": "192.0.2.1",
             "reading_mode": "modbus", "points": [{"name": "Punkt", "unit": "kWh"}],
         })
+
+
+def test_meter_values_are_complete_ordered_and_renter_scoped(db):
+    admin, _user, rental_object = make_object(db)
+    meter = create_meter(meter_input(
+        rental_object, meter_definition=None, reading_mode="manual", host="",
+    ), admin, db)
+    device = db.get(Device, meter["id"])
+    point = MeasurementPoint(device_id=device.id, name="Wirkenergie", unit="kWh")
+    db.add(point)
+    db.flush()
+    for timestamp, value in [
+        (datetime(2024, 2, 1, tzinfo=timezone.utc), 20),
+        (datetime(2024, 1, 1, tzinfo=timezone.utc), 10),
+        (datetime(2024, 3, 1, tzinfo=timezone.utc), 30),
+    ]:
+        db.add(Reading(point_id=point.id, timestamp=timestamp, value=value))
+    db.commit()
+
+    payload = next(item for item in list_meters(user=admin, db=db) if item["id"] == meter["id"])
+    assert payload["renter"] == "Max Muster"
+    values = list_meter_values(device.id, admin, db)
+    assert [row["value"] for row in values] == [10, 20, 30]
+    assert values[0]["timestamp"] < values[1]["timestamp"] < values[2]["timestamp"]
+
+    other = User(username="other", password_hash="x", role="user", renter_id=None)
+    db.add(other)
+    db.commit()
+    assert list_meter_values(device.id, other, db) == []

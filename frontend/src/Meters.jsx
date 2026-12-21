@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useState } from "react";
 import {
   Archive, ArchiveRestore, CalendarClock, ChevronDown, CircleAlert, ClipboardPlus,
-  Copy, Pencil, Plus, RefreshCw, Trash2, X,
+  Copy, ExternalLink, Pencil, Plus, RefreshCw, Trash2, X,
 } from "lucide-react";
 import { api, dateTime } from "./api.js";
 import { Modal, Notice, PageHeading } from "./Management.jsx";
 import { MeterKindIcon, meterKinds } from "./MeterKind.jsx";
+import { MeterValuesModal } from "./MeterValues.jsx";
 
 const dataTypes = ["uint16", "int16", "uint32", "int32", "uint64", "int64", "float32", "float64"];
 
@@ -461,6 +462,7 @@ function MeterManager({ onError }) {
   const [meterFilter, setMeterFilter] = useState("all");
   const [statusBusyId, setStatusBusyId] = useState(null);
   const [readingMeter, setReadingMeter] = useState(null);
+  const [valuesMeter, setValuesMeter] = useState(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
@@ -652,6 +654,19 @@ function MeterManager({ onError }) {
     }
   }
 
+  function valuesLink(item) {
+    return <button type="button" className="meter-values-link" onClick={() => setValuesMeter(item)}><ExternalLink size={14} /> Zählerwerte</button>;
+  }
+
+  function listMain(item, decommissioned = false) {
+    const connection = item.reading_mode === "manual" ? "Ablesezähler" : `Modbus · ${item.host}:${item.port} · Adresse ${item.unit_id}`;
+    return <div className="meter-list-main">
+      <div className="meter-list-title"><MeterKindIcon kind={item.kind} /><strong>{item.name}</strong><span className="meter-list-number">Nr. {item.meter_number || "—"}</span>{valuesLink(item)}</div>
+      <div className="meter-list-meta"><span>{item.renter || "Kein Mieter"} · {item.rental_object || "Nicht zugeordnet"}</span><span>{decommissioned ? `Ausgebaut: ${item.decommissioned_at ? dateTime(item.decommissioned_at) : "—"}` : connection}</span><span>{item.reading_mode === "modbus" ? `Intervall: ${item.interval_minutes} min` : "Manuelle Erfassung"}</span></div>
+      <div className="meter-list-dates"><span>Installation: {item.installation_date || "—"}</span><span>Tauschfrist: {item.replacement_date || "—"}</span>{item.is_expired && !decommissioned && <span className="meter-expired-badge"><CircleAlert size={15} /><CalendarClock size={15} /> Tauschdatum erreicht</span>}</div>
+    </div>;
+  }
+
   return <>
     <div className="management-layout single-column">
     {formOpen && <Modal title={editingId ? "Zähler bearbeiten" : "Neuen Zähler anlegen"} description="Verbindung, Mietobjekt und Messpunkte über Felder konfigurieren." onClose={reset} wide>
@@ -698,12 +713,7 @@ function MeterManager({ onError }) {
       <div className="panel-heading"><div><h2>Vorhandene Zähler</h2><p>Aktive Zähler, Eichfristen und manuelle Messwerterfassung.</p></div><div className="heading-actions"><span className="count-pill">{visibleMeters.length}</span><button type="button" className="button button-primary" onClick={openCreate}><Plus size={16} /> Neuer Zähler</button></div></div>
       {loading ? <div className="table-empty">Zähler werden geladen…</div> : <div className="management-list">
         {visibleMeters.map((item) => <div className="management-row" key={item.id}>
-          <div><strong className="meter-kind-label"><MeterKindIcon kind={item.kind} />{item.name}</strong>
-            <span>{item.rental_object || "Nicht zugeordnet"} · {item.reading_mode === "manual" ? "Ablesezähler" : `Modbus · ${item.host}:${item.port} · Adresse ${item.unit_id}`}</span>
-            <span className="meter-number-line">Nr. {item.meter_number || "—"}
-              {item.is_expired && <span className="meter-expired-badge"><CircleAlert size={15} /><CalendarClock size={15} /> Tauschdatum erreicht</span>}
-            </span>
-            <span>Installiert: {item.installation_date || "—"} · Geeicht für {item.calibration_years || "—"} Jahre · Tauschdatum: {item.replacement_date || "—"} · {item.reading_mode === "modbus" ? `Intervall: ${item.interval_minutes} min` : "Manuelle Erfassung"}</span></div>
+          {listMain(item)}
           <div className="row-actions">
             {item.reading_mode === "manual" && <button type="button" className="icon-button" aria-label="Manuellen Messwert erfassen" title="Messwert erfassen" onClick={() => setReadingMeter(item)}><ClipboardPlus size={16} /></button>}
             <button type="button" className="icon-button" aria-label="Zähler als ausgebaut markieren" title="Als ausgebaut markieren" disabled={statusBusyId === item.id} onClick={() => setDecommissioned(item, true)}><Archive size={16} /></button>
@@ -718,9 +728,7 @@ function MeterManager({ onError }) {
         <div className="panel-heading"><div><h2>Ausgemusterte Zähler</h2><p>Ausgebaute Zähler und ihre Messwerte bleiben erhalten.</p></div><span className="count-pill">{decommissionedMeters.length}</span></div>
         <div className="management-list">
           {decommissionedMeters.map((item) => <div className="management-row" key={item.id}>
-            <div><strong className="meter-kind-label"><MeterKindIcon kind={item.kind} />{item.name}</strong>
-              <span>Nr. {item.meter_number || "—"} · Ausgebaut: {item.decommissioned_at ? dateTime(item.decommissioned_at) : "—"}</span>
-              <span>Installation: {item.installation_date || "—"} · Tauschdatum: {item.replacement_date || "—"}</span></div>
+            {listMain(item, true)}
             <div className="row-actions">
               <button type="button" className="icon-button" aria-label="Zähler wieder aktivieren" title="Wieder aktivieren" disabled={statusBusyId === item.id} onClick={() => setDecommissioned(item, false)}><ArchiveRestore size={16} /></button>
               <button type="button" className="icon-button" aria-label="Ausgemusterten Zähler bearbeiten" title="Bearbeiten" onClick={() => edit(item)}><Pencil size={16} /></button>
@@ -742,6 +750,7 @@ function MeterManager({ onError }) {
         setNotice("Manueller Messwert wurde gespeichert.");
       }}
     />}
+    {valuesMeter && <MeterValuesModal key={valuesMeter.id} meter={valuesMeter} onClose={() => setValuesMeter(null)} />}
   </>;
 }
 

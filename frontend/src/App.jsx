@@ -107,7 +107,7 @@ function Login({ onLogin, resetNotice }) {
         <button className="button button-primary w-full" disabled={busy}>{busy ? "Anmeldung läuft…" : "Anmelden"}</button>
       </form>}
     </div>
-    <footer className="login-footer">© 2026 by B. Prins-Wißgott<br /><span>Originalautor: BPW</span></footer>
+    <footer className="login-footer">© 2026 by B. Prins-Wißgott</footer>
   </main>;
 }
 
@@ -151,7 +151,7 @@ function App() {
       </>}
       <div className="sidebar-bottom">
         <div className="help-card"><CircleHelp size={18} /><span>Ihre Daten werden regelmäßig von den konfigurierten Zählern abgefragt.</span></div>
-        <div className="copyright">© 2026 by B. Prins-Wißgott<br /><span>Originalautor: BPW</span></div>
+        <div className="copyright">© 2026 by B. Prins-Wißgott</div>
       </div>
     </aside>
     <main className="main-area">
