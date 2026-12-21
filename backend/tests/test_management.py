@@ -2,6 +2,7 @@ import os
 from datetime import datetime, timedelta, timezone
 
 import pytest
+from fastapi import HTTPException
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
 
@@ -60,6 +61,8 @@ def make_renter(db, username="mieter1", first_name="Max"):
         user_id=user.id,
     )
     db.add(renter)
+    db.flush()
+    user.renter_id = renter.id
     db.commit()
     return renter
 
@@ -91,6 +94,7 @@ def test_rental_object_configuration_copies_profile_points_without_ids(db):
                 "devices": [{
                     "name": "SDM",
                     "host": "192.168.1.50",
+                    "meter_number": "SDM-001",
                     "meter_definition": "eastron_sdm72d_m",
                 }],
             }],
@@ -174,12 +178,12 @@ def test_equal_names_stay_separate_across_rental_objects(db):
             {
                 "name": "Wohnung 1",
                 "renter_id": first_renter.id,
-                "sites": [{"name": "Zähler", "devices": [{"name": "Gerät A", "host": "host-a"}]}],
+                "sites": [{"name": "Zähler", "devices": [{"name": "Gerät A", "host": "host-a", "meter_number": "TEST-A"}]}],
             },
             {
                 "name": "Wohnung 1",
                 "renter_id": second_renter.id,
-                "sites": [{"name": "Zähler", "devices": [{"name": "Gerät B", "host": "host-b"}]}],
+                "sites": [{"name": "Zähler", "devices": [{"name": "Gerät B", "host": "host-b", "meter_number": "TEST-B"}]}],
             },
         ],
     }))
@@ -196,7 +200,7 @@ def test_site_can_be_explicitly_detached_to_a_tenant(db):
         "rental_objects": [{
             "name": "Objekt",
             "renter_id": renter.id,
-            "sites": [{"name": "Zähler", "devices": [{"name": "Gerät", "host": "alt"}]}],
+            "sites": [{"name": "Zähler", "devices": [{"name": "Gerät", "host": "alt", "meter_number": "TEST-ALT"}]}],
         }],
     }))
     site_id = db.scalar(select(Site)).id
@@ -208,7 +212,7 @@ def test_site_can_be_explicitly_detached_to_a_tenant(db):
                 "id": site_id,
                 "name": "Zähler",
                 "rental_object_id": None,
-                "devices": [{"name": "Gerät", "host": "neu"}],
+                "devices": [{"name": "Gerät", "host": "neu", "meter_number": "TEST-NEU"}],
             }],
         }],
     }))
@@ -230,6 +234,7 @@ def test_deleting_rental_object_preserves_meters_and_readings(db):
                 "devices": [{
                     "name": "Gerät",
                     "host": "host",
+                    "meter_number": "TEST-001",
                     "points": [{
                         "name": "Punkt",
                         "register": {"address": 0, "data_type": "uint16"},
@@ -268,6 +273,7 @@ def test_readings_since_filter_normalizes_utc_offsets(db):
                 "devices": [{
                     "name": "Gerät",
                     "host": "host",
+                    "meter_number": "TEST-001",
                     "points": [{
                         "name": "Punkt",
                         "register": {"address": 0, "data_type": "uint16"},
@@ -296,3 +302,129 @@ def test_readings_since_filter_normalizes_utc_offsets(db):
     )
 
     assert len(rows) == 1
+
+
+def test_configuration_rejects_blank_meter_number():
+    with pytest.raises(ValueError, match="Zählernummer"):
+        ConfigurationInput.model_validate({
+            "tenants": [{
+                "name": "Mieter",
+                "sites": [{
+                    "name": "Messstelle",
+                    "devices": [{"name": "Zähler", "host": "host", "meter_number": "   "}],
+                }],
+            }],
+        })
+
+
+def test_configuration_uses_profile_kind_for_device(db):
+    renter = make_renter(db)
+    db.add(MeterDefinition(
+        key="water",
+        name="Wasserzähler",
+        kind="wasser",
+        config={"kind": "wasser", "points": []},
+    ))
+    db.commit()
+
+    import_configuration(db, ConfigurationInput.model_validate({
+        "rental_objects": [{
+            "name": "Objekt",
+            "renter_id": renter.id,
+            "sites": [{
+                "name": "Messstelle",
+                "devices": [{
+                    "name": "Zähler",
+                    "host": "host",
+                    "meter_number": "W-1",
+                    "kind": "gas",
+                    "meter_definition": "water",
+                }],
+            }],
+        }],
+    }))
+
+    assert db.scalar(select(Device)).kind == "wasser"
+
+
+def test_configuration_without_meter_number_uses_placeholder(db):
+    renter = make_renter(db)
+    import_configuration(db, ConfigurationInput.model_validate({
+        "rental_objects": [{
+            "name": "Objekt",
+            "renter_id": renter.id,
+            "sites": [{
+                "name": "Messstelle",
+                "devices": [{"name": "Altgerät", "host": "host"}],
+            }],
+        }],
+    }))
+
+    device = db.scalar(select(Device))
+    assert device.meter_number == f"ALT-{device.id}"
+
+
+def test_configuration_without_meter_number_preserves_existing_value(db):
+    renter = make_renter(db)
+    import_configuration(db, ConfigurationInput.model_validate({
+        "rental_objects": [{
+            "name": "Objekt",
+            "renter_id": renter.id,
+            "sites": [{
+                "name": "Messstelle",
+                "devices": [{"name": "Zähler", "host": "host", "meter_number": "REAL-1"}],
+            }],
+        }],
+    }))
+    config = _configuration(db)
+    del config["rental_objects"][0]["sites"][0]["devices"][0]["meter_number"]
+
+    import_configuration(db, ConfigurationInput.model_validate(config))
+
+    assert db.scalar(select(Device)).meter_number == "REAL-1"
+
+
+def test_renter_move_dates_are_saved_and_preserved(db):
+    admin = make_admin(db)
+    created = create_renter(RenterCreateInput.model_validate({
+        "first_name": "Max", "last_name": "Muster", "username": "mieter1",
+        "password": "very-secret-password", "move_in_date": "2020-01-01",
+    }), admin, db)
+    assert created["move_in_date"] == "2020-01-01"
+    assert created["move_out_date"] is None
+    assert created["is_former"] is False
+
+    updated = update_renter(created["id"], RenterUpdateInput.model_validate({
+        "first_name": "Max", "last_name": "Muster", "username": "mieter1",
+        "move_out_date": "2020-12-31",
+    }), admin, db)
+    assert updated["move_out_date"] == "2020-12-31"
+    assert updated["is_former"] is True
+
+    preserved = update_renter(created["id"], RenterUpdateInput.model_validate({
+        "first_name": "Max", "last_name": "Muster", "username": "mieter1",
+    }), admin, db)
+    assert preserved["move_in_date"] == "2020-01-01"
+    assert preserved["move_out_date"] == "2020-12-31"
+
+    with pytest.raises(HTTPException, match="Auszugsdatum"):
+        update_renter(created["id"], RenterUpdateInput.model_validate({
+            "first_name": "Max", "last_name": "Muster", "username": "mieter1",
+            "move_out_date": "2019-01-01",
+        }), admin, db)
+
+
+def test_renter_create_defaults_move_in_date():
+    data = RenterCreateInput.model_validate({
+        "first_name": "Max", "last_name": "Muster", "username": "mieter1",
+        "password": "very-secret-password",
+    })
+    assert data.move_in_date is not None
+
+
+def test_renter_move_out_cannot_precede_move_in():
+    with pytest.raises(ValueError, match="Auszugsdatum"):
+        RenterUpdateInput.model_validate({
+            "first_name": "Max", "last_name": "Muster", "username": "mieter1",
+            "move_in_date": "2024-01-01", "move_out_date": "2023-01-01",
+        })

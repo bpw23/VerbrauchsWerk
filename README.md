@@ -6,15 +6,21 @@ Backend, SQLite, einem React-/Tailwind-Frontend und einem Debian-Installer.
 
 ## Funktionen
 
-- Admin- und Lesezugänge mit Passwort-Hashing und signierten Zugriffstokens.
+- Admin- und Lesezugänge mit Passwort-Hashing und signierten Zugriffstokens;
+  Lesezugänge sind einem Mieter zugeordnet, Admins haben keine Mieterzuordnung.
 - Mietobjekte mit Name, Ort, Straße, Flur, Etage und zugehörigem Mieter verwalten.
-- Mieter mit Adresse, Kontaktdaten und eigenem Lesezugang in der Datenbank anlegen.
-- Zähler mit Formularfeldern und Dropdowns für Verbindung, Mietobjekt und
-  Messpunkte konfigurieren.
+- Mieter mit Adresse, Kontaktdaten und mehreren Lesezugängen in der Datenbank anlegen.
+- Zähler mit Zählernummer, Zählerart, Formularfeldern und Dropdowns für Verbindung,
+  Mietobjekt und Messpunkte konfigurieren und kopieren.
 - Zählerprofile als JSON-Vorlagen vorhalten und formularbasiert in der
-  Weboberfläche bearbeiten.
+  Weboberfläche bearbeiten; Arten: `strom`, `wasser`, `gas`, `heizung`, `luft`.
 - Mehrere Zähler einem Mietobjekt zuordnen und Messwerte je Zähler filtern.
 - Monatsverbrauch für ein wählbares Jahr aus Energie-Zählerständen berechnen.
+- Monats- und Jahresabrechnungen als PDF mit Absenderadresse, freiem Kopf- und
+  Fußtext sowie Verbrauchswerten je Zähler und Monat erstellen.
+- Erzeugte Abrechnungen einschließlich PDF in der Datenbank speichern und später
+  erneut herunterladen; Abrechnungszeiträume werden auf Einzugs- und Auszugsdatum
+  begrenzt.
 - Individuelles Erfassungsintervall je Mieter oder Mietobjekt.
 - Modbus-TCP-Abfrage von Holding- und Input-Registern; Werte werden als
   `uint16`, `int16`, `uint32`, `int32`, `uint64`, `int64`, `float32` oder
@@ -52,15 +58,37 @@ Backend weiter.
 ## Konfiguration und erste Schritte
 
 Melde dich als Admin an und öffne **Zähler**. Dort werden vorhandene Zähler und
-ihre Messpunkte über Eingabefelder und Dropdowns konfiguriert. Der Tab **Profile**
-enthält die formularbasierte Verwaltung der Zählerprofile. Die API stellt zusätzlich
-eine JSON-Konfigurationsschnittstelle für Importe und Exporte bereit.
+ihre Messpunkte über Eingabefelder und Dropdowns konfiguriert. Zählernummer ist
+Pflichtangabe; die Zählerart wird bei einem ausgewählten Profil aus diesem übernommen.
+Das Kopieren-Symbol übernimmt die Konfiguration in einen neuen Datensatz, dessen
+Nummer vor dem Speichern einzutragen ist. Der Tab **Profile** enthält die
+formularbasierte Verwaltung der Zählerprofile. Die API stellt zusätzlich eine
+JSON-Konfigurationsschnittstelle für Importe und Exporte bereit. Ältere Importe
+ohne `meter_number` bleiben lesbar: Neue Geräte erhalten einen `ALT-<ID>`-Platzhalter,
+vorhandene Nummern bleiben erhalten. Ein ausdrücklich leeres Feld wird weiterhin mit
+`422` abgelehnt; die Pflichtvalidierung gilt für die Zählerverwaltung.
 
 Unter **Mietobjekte** wird neben dem Mieter auch eine Mehrfachauswahl der Zähler
-getroffen. Auf **Verbrauchsdaten** kann ein Mietobjekt und optional ein einzelner
-Zähler ausgewählt werden. Die Jahresauswahl berechnet den Monatsverbrauch als
-Differenz aufeinanderfolgender Energie-Zählerstände. **Abrechnungen** ist als
-Platzhalter für einen späteren Funktionsumfang angelegt.
+getroffen. Auf **Verbrauchsdaten** kann ein Mieter über ein suchbares Combobox und
+danach optional ein Mietobjekt und ein einzelner Zähler ausgewählt werden. „Alle
+Mietobjekte“ aggregiert die Daten aller Objekte desselben Mieters. Mieter mit
+einem vergangenen Auszugsdatum erscheinen unter **Ältere Mieter**; das Setzen des
+Datums löscht keine Objekte oder Messwerte.
+
+Unter **Abrechnungen** kann ein Admin die auf allen Rechnungen erscheinende
+Absenderadresse pflegen. Für jeden Mieter können monatliche PDFs für einen
+wählbaren Monat oder ein Jahres-PDF für das gewählte Jahr erzeugt werden. Kopf-
+und Fußtext sind je Abrechnung frei editierbar. Das Jahres-PDF umfasst nur den
+Zeitraum, in dem der Mieter im Mietobjekt wohnte; eine Abrechnung außerhalb von
+Einzugs- und Auszugsdatum wird abgelehnt. Erzeugte PDFs und ihre Metadaten werden
+in der Datenbank gespeichert und können aus der Abrechnungshistorie erneut
+heruntergeladen werden. Lesezugänge sehen und erzeugen nur Abrechnungen ihres
+zugeordneten Mieters. Für die PDF-Erzeugung wird ReportLab verwendet.
+
+Bei der Mieterverwaltung werden Einzugs- und Auszugsdatum gespeichert. Das
+Einzugsdatum wird bei der Anlage standardmäßig auf heute gesetzt. Ein Auszug vor
+dem Einzug wird abgelehnt; vorhandene Datumsangaben bleiben bei Updates ohne
+entsprechende Felder erhalten.
 
 Die JSON-Vorlagen für Messgeräte liegen unter [`config/meter-devices`](config/meter-devices).
 Beim Start werden neue JSON-Dateien einmal in die Tabelle `meter_definitions`
@@ -93,11 +121,13 @@ Registeradresse, Funktion, Datentyp, Skalierung und ggf. Wortreihenfolge anhand
 des Handbuchs und der Modbus-Einstellungen des konkreten Zählers geprüft
 werden. Geräte werden über IP/Hostname, TCP-Port und Unit-ID konfiguriert.
 
-Unter **Mieter** kann ein Admin Personendaten sowie Benutzername und Passwort
-eines Lesezugangs anlegen. Unter **Mietobjekte** wird dieser Mieter einem Objekt
-zugeordnet. Der zugehörige Benutzer sieht dann nur die Messwerte des Objekts.
-Unter **Benutzer** können zusätzlich allgemeine, nicht einem Mieter zugeordnete
-Lesezugänge verwaltet werden. Admins können alle Daten sehen und konfigurieren.
+Unter **Mieter** kann ein Admin Personendaten sowie den primären Benutzername und
+Passwort eines Lesezugangs anlegen. Unter **Mietobjekte** wird dieser Mieter einem
+Objekt zugeordnet. Unter **Benutzer** können weitere Lesezugänge desselben Mieters
+angelegt, bearbeitet, deaktiviert und gelöscht werden; jeder Lesezugang muss einem
+Mieter zugeordnet sein und sieht nur dessen Messwerte. Admins können per Checkbox
+angelegt werden, sind keinem Mieter zugeordnet und können alle Daten sehen. Der
+letzte Admin kann nicht gelöscht, deaktiviert oder herabgestuft werden.
 
 ## Debian installieren
 

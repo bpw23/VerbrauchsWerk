@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  Activity, Building2, CircleHelp, FileText, Gauge, LogOut, Plus, RefreshCw,
-  ShieldCheck, Users, X, Zap,
+  Activity, Building2, ChevronDown, CircleHelp, FileText, Gauge, LogOut, Pencil, Plus, RefreshCw,
+  ShieldCheck, Trash2, Users, X, Zap,
 } from "lucide-react";
 import {
   CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis,
@@ -9,6 +9,7 @@ import {
 import { api, dateTime, getToken, saveToken } from "./api.js";
 import { RentalObjectManagement, RenterManagement } from "./Management.jsx";
 import { MeterManagement } from "./Meters.jsx";
+import { InvoiceManagement } from "./Invoices.jsx";
 
 const colors = ["#287d69", "#e7a14b", "#6687d8", "#c66d82", "#8d72bd", "#54a5a2"];
 const monthNames = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"];
@@ -110,7 +111,7 @@ function App() {
       <section className="page-content">
         {error && <div className="notice notice-error mb-5">{error}<button onClick={() => setError("")}><X size={15} /></button></div>}
         {page === "dashboard" && <Dashboard onError={setError} />}
-        {page === "invoices" && <Invoices />}
+        {page === "invoices" && <InvoiceManagement user={user} onError={setError} />}
         {page === "meters" && <MeterManagement onError={setError} />}
         {page === "rental-objects" && <RentalObjectManagement onError={setError} />}
         {page === "renters" && <RenterManagement onError={setError} />}
@@ -120,16 +121,70 @@ function App() {
   </div>;
 }
 
-function Invoices() {
-  return <>
-    <div className="page-heading"><div><p className="eyebrow">ÜBERSICHT</p><h1>Abrechnungen</h1><p className="text-muted">Der Bereich für spätere Abrechnungen.</p></div></div>
-    <div className="empty-state"><div className="empty-icon"><FileText /></div><h2>Abrechnungen folgen</h2><p>Hier werden später die monatlichen Verbrauchsabrechnungen angezeigt.</p></div>
-  </>;
+function SearchableRenterSelect({ items, value, onChange }) {
+  const selected = items.find((item) => item.key === value);
+  const [query, setQuery] = useState(selected?.name || "");
+  const [open, setOpen] = useState(false);
+  const [activeIndex, setActiveIndex] = useState(0);
+
+  useEffect(() => { setQuery(selected?.name || ""); }, [selected?.name]);
+
+  const normalizedQuery = query.trim().toLocaleLowerCase("de");
+  const filtered = items.filter((item) => item.name.toLocaleLowerCase("de").includes(normalizedQuery));
+  const current = filtered.filter((item) => !item.is_former);
+  const former = filtered.filter((item) => item.is_former);
+
+  function choose(item) {
+    onChange(item.key);
+    setQuery(item.name);
+    setOpen(false);
+  }
+
+  function handleKeyDown(event) {
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault();
+      setOpen(true);
+      setActiveIndex((currentIndex) => {
+        const direction = event.key === "ArrowDown" ? 1 : -1;
+        return Math.max(0, Math.min(filtered.length - 1, currentIndex + direction));
+      });
+    } else if (event.key === "Enter" && open && filtered[activeIndex]) {
+      event.preventDefault();
+      choose(filtered[activeIndex]);
+    } else if (event.key === "Escape") {
+      setOpen(false);
+      setQuery(selected?.name || "");
+    }
+  }
+
+  function renderOption(item) {
+    const active = filtered.indexOf(item) === activeIndex;
+    return <button type="button" role="option" aria-selected={item.key === value} className={`searchable-option ${active ? "active" : ""}`} key={item.key} onClick={() => choose(item)}>
+      <span>{item.name}</span><small>{item.kind === "tenant" ? "Alter Mieterzugang" : item.is_former ? `Auszug: ${item.move_out_date || "nicht gesetzt"}` : `Einzug: ${item.move_in_date || "nicht gesetzt"}`}</small>
+    </button>;
+  }
+
+  return <div className="field-label compact-label searchable-select">
+    <span>Mieter</span>
+    <input aria-label="Mieter nach Namen suchen" role="combobox" aria-autocomplete="list" aria-expanded={open} placeholder="Name suchen…" value={query}
+      onFocus={() => { setOpen(true); setQuery(""); setActiveIndex(0); }}
+      onChange={(event) => { setQuery(event.target.value); setOpen(true); setActiveIndex(0); }}
+      onBlur={() => { setOpen(false); setQuery(selected?.name || ""); }}
+      onKeyDown={handleKeyDown} />
+    <button type="button" className="searchable-select-toggle" tabIndex={-1} aria-label="Mieterauswahl öffnen" onMouseDown={(event) => event.preventDefault()} onClick={() => { setQuery(""); setOpen((current) => !current); setActiveIndex(0); }}><ChevronDown size={16} /></button>
+    {open && <div className="searchable-dropdown" role="listbox" onMouseDown={(event) => event.preventDefault()}>
+      {current.length > 0 && <><div className="searchable-group-label">Mieter</div>{current.map(renderOption)}</>}
+      {former.length > 0 && <><div className="searchable-group-label">Ältere Mieter</div>{former.map(renderOption)}</>}
+      {!filtered.length && <div className="searchable-empty">Kein Mieter gefunden.</div>}
+    </div>}
+  </div>;
 }
 
 function Dashboard({ onError }) {
   const [available, setAvailable] = useState([]);
-  const [selectedKey, setSelectedKey] = useState("");
+  const [renterItems, setRenterItems] = useState([]);
+  const [selectedRenterKey, setSelectedRenterKey] = useState("");
+  const [selectedObjectKey, setSelectedObjectKey] = useState("all");
   const [readings, setReadings] = useState([]);
   const [meters, setMeters] = useState([]);
   const [monthly, setMonthly] = useState([]);
@@ -139,16 +194,28 @@ function Dashboard({ onError }) {
   const [meterFilter, setMeterFilter] = useState("all");
   const [loading, setLoading] = useState(true);
   const requestSequence = useRef(0);
+  const selectedRenter = renterItems.find((item) => item.key === selectedRenterKey);
+  const selectedObject = available.find((item) => item.key === selectedObjectKey);
 
   const loadObjects = useCallback(async () => {
     try {
-      const [legacyTenants, rentalObjects] = await Promise.all([api("/tenants"), api("/rental-objects")]);
-      const items = [
+      const [legacyTenants, rentalObjects, consumptionRenters] = await Promise.all([
+        api("/tenants"), api("/rental-objects"), api("/consumption/renters"),
+      ]);
+      const objectItems = [
         ...legacyTenants.map((item) => ({ ...item, key: `tenant:${item.id}`, kind: "tenant" })),
         ...rentalObjects.map((item) => ({ ...item, key: `rental-object:${item.id}`, kind: "rental_object" })),
       ];
-      setAvailable(items);
-      setSelectedKey((current) => items.some((item) => item.key === current) ? current : (items[0]?.key || ""));
+      const renterOptions = [
+        ...consumptionRenters.map((item) => ({ ...item, key: `renter:${item.id}`, kind: "renter" })),
+        ...legacyTenants.map((item) => ({ ...item, key: `tenant:${item.id}`, kind: "tenant", is_former: true })),
+      ];
+      setAvailable(objectItems);
+      setRenterItems(renterOptions);
+      setSelectedRenterKey((current) => renterOptions.some((item) => item.key === current)
+        ? current
+        : (renterOptions.find((item) => !item.is_former)?.key || renterOptions[0]?.key || ""));
+      setSelectedObjectKey((current) => current === "all" || objectItems.some((item) => item.key === current) ? current : "all");
     } catch (reason) {
       onError(reason.message);
     } finally {
@@ -157,9 +224,24 @@ function Dashboard({ onError }) {
   }, [onError]);
 
   useEffect(() => { loadObjects(); }, [loadObjects]);
+  useEffect(() => {
+    const renter = renterItems.find((item) => item.key === selectedRenterKey);
+    setSelectedObjectKey(renter?.kind === "tenant" ? selectedRenterKey : "all");
+    setMeterFilter("all");
+  }, [selectedRenterKey]);
 
   const loadData = useCallback(async () => {
-    if (!selectedKey) {
+    let scope = null;
+    if (selectedObject) {
+      scope = selectedObject.kind === "tenant"
+        ? { tenant_id: String(selectedObject.id) }
+        : { rental_object_id: String(selectedObject.id) };
+    } else if (selectedRenter?.kind === "tenant") {
+      scope = { tenant_id: String(selectedRenter.id) };
+    } else if (selectedRenter?.kind === "renter") {
+      scope = { renter_id: String(selectedRenter.id) };
+    }
+    if (!scope) {
       setReadings([]);
       setMeters([]);
       setMonthly([]);
@@ -169,9 +251,6 @@ function Dashboard({ onError }) {
     const requestId = ++requestSequence.current;
     setLoading(true);
     try {
-      const selected = available.find((item) => item.key === selectedKey);
-      if (!selected) return;
-      const scope = selected.kind === "tenant" ? { tenant_id: String(selected.id) } : { rental_object_id: String(selected.id) };
       const since = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
       const readingQuery = new URLSearchParams({ ...scope, since, limit: "3000" });
       const meterQuery = new URLSearchParams(scope);
@@ -192,10 +271,10 @@ function Dashboard({ onError }) {
     } finally {
       if (requestId === requestSequence.current) setLoading(false);
     }
-  }, [available, selectedKey, year, onError]);
+  }, [available, selectedObject, selectedRenter, selectedObjectKey, selectedRenterKey, year, onError]);
 
   useEffect(() => { loadData(); }, [loadData]);
-  useEffect(() => { setMeterFilter("all"); }, [selectedKey]);
+  useEffect(() => { setMeterFilter("all"); }, [selectedRenterKey, selectedObjectKey]);
 
   const filteredReadings = useMemo(() => meterFilter === "all" ? readings : readings.filter((reading) => String(reading.device_id) === meterFilter), [readings, meterFilter]);
   const latestByPoint = useMemo(() => {
@@ -249,10 +328,22 @@ function Dashboard({ onError }) {
     return [...points.values()];
   }, [meters, monthly, meterFilter]);
 
-  const selected = available.find((item) => item.key === selectedKey);
   const newest = filteredReadings[0];
   const rentalObjects = available.filter((item) => item.kind === "rental_object");
   const legacyTenants = available.filter((item) => item.kind === "tenant");
+  const visibleObjects = selectedRenter?.kind === "renter"
+    ? rentalObjects.filter((item) => String(item.renter_id) === String(selectedRenter.id))
+    : selectedRenter?.kind === "tenant"
+      ? legacyTenants.filter((item) => String(item.id) === String(selectedRenter.id))
+      : rentalObjects;
+  const selected = selectedObject || selectedRenter;
+
+  function changeRenter(key) {
+    const renter = renterItems.find((item) => item.key === key);
+    setSelectedRenterKey(key);
+    setSelectedObjectKey(renter?.kind === "tenant" ? key : "all");
+    setMeterFilter("all");
+  }
 
   function refresh() {
     loadObjects();
@@ -260,20 +351,22 @@ function Dashboard({ onError }) {
   }
 
   return <>
-    <div className="page-heading"><div><p className="eyebrow">ENERGIE IM BLICK</p><h1>Verbrauchsdaten</h1><p className="text-muted">Messwerte und Monatsverbrauch des ausgewählten Mietobjekts.</p></div>
+    <div className="page-heading"><div><p className="eyebrow">ENERGIE IM BLICK</p><h1>Verbrauchsdaten</h1><p className="text-muted">Messwerte und Monatsverbrauch des ausgewählten Mieters oder Mietobjekts.</p></div>
       <button className="button button-secondary" onClick={refresh} disabled={loading}><RefreshCw size={16} className={loading ? "animate-spin" : ""} /> Aktualisieren</button></div>
-    {!available.length && !loading ? <div className="empty-state"><div className="empty-icon"><Building2 /></div><h2>Noch kein Mietobjekt oder Mieter zugeordnet</h2><p>Bitte wenden Sie sich an die Administration.</p></div> : <>
+    {!available.length && !renterItems.length && !loading ? <div className="empty-state"><div className="empty-icon"><Building2 /></div><h2>Noch kein Mietobjekt oder Mieter zugeordnet</h2><p>Bitte wenden Sie sich an die Administration.</p></div> : <>
       <div className="dashboard-toolbar dashboard-filters">
-        <label className="field-label compact-label">Mietobjekt / Mieter<select value={selectedKey} onChange={(event) => setSelectedKey(event.target.value)}>
-          {rentalObjects.length > 0 && <optgroup label="Mietobjekte">{rentalObjects.map((item) => <option value={item.key} key={item.key}>{item.name}</option>)}</optgroup>}
-          {legacyTenants.length > 0 && <optgroup label="Ältere Mieter">{legacyTenants.map((item) => <option value={item.key} key={item.key}>{item.name}</option>)}</optgroup>}
+        <SearchableRenterSelect items={renterItems} value={selectedRenterKey} onChange={changeRenter} />
+        <label className="field-label compact-label">Mietobjekt<select value={selectedObjectKey} onChange={(event) => setSelectedObjectKey(event.target.value)}>
+          {selectedRenter?.kind === "tenant" ? <option value={selectedRenter.key}>{selectedRenter.name}</option> : <>
+            <option value="all">Alle Mietobjekte</option>{visibleObjects.map((item) => <option value={item.key} key={item.key}>{item.name}</option>)}
+          </>}
         </select></label>
         <label className="field-label year-field">Jahr<input type="number" min={2000} max={2100} required value={year} onChange={(event) => setYear(event.target.value)} /></label>
-        <label className="field-label">Zähler<select value={meterFilter} onChange={(event) => setMeterFilter(event.target.value)}><option value="all">Alle Zähler</option>{meters.map((meter) => <option value={meter.id} key={meter.id}>{meter.name}</option>)}</select></label>
-        <span className="refresh-note">{selected ? `Abfrageintervall: alle ${selected.interval_minutes} Minuten` : ""}</span>
+        <label className="field-label">Zähler<select value={meterFilter} onChange={(event) => setMeterFilter(event.target.value)}><option value="all">Alle Zähler</option>{meters.map((meter) => <option value={meter.id} key={meter.id}>{meter.name} · Nr. {meter.meter_number || "—"}</option>)}</select></label>
+        <span className="refresh-note">{selected?.interval_minutes ? `Abfrageintervall: alle ${selected.interval_minutes} Minuten` : ""}</span>
       </div>
       <div className="stats-grid">
-        <StatCard icon={<Gauge />} label="Zähler" value={meters.length} detail="am ausgewählten Objekt" />
+        <StatCard icon={<Gauge />} label="Zähler" value={meters.length} detail="im ausgewählten Filter" />
         <StatCard icon={<Activity />} label="Messwerte (30 Tage)" value={filteredReadings.length.toLocaleString("de-DE")} detail={meterFilter === "all" ? "alle Zähler" : "gefilterter Zähler"} />
         <StatCard icon={<RefreshCw />} label="Letzte Erfassung" value={newest ? dateTime(newest.timestamp) : "—"} detail={newest ? newest.site : "Noch keine Messwerte"} />
       </div>
@@ -310,38 +403,134 @@ function StatCard({ icon, label, value, detail }) {
 
 function UserManagement({ onError }) {
   const [users, setUsers] = useState([]);
-  const [username, setUsername] = useState("");
-  const [password, setPassword] = useState("");
+  const [renters, setRenters] = useState([]);
+  const [form, setForm] = useState({ username: "", password: "", is_admin: false, renter_id: "", is_active: true });
+  const [editingId, setEditingId] = useState(null);
   const [notice, setNotice] = useState("");
+  const [noticeKind, setNoticeKind] = useState("error");
   const [busy, setBusy] = useState(false);
-  const load = useCallback(() => api("/users").then(setUsers).catch((reason) => onError(reason.message)), [onError]);
+  const [loading, setLoading] = useState(true);
+
+  const load = useCallback(async () => {
+    try {
+      const [userItems, renterItems] = await Promise.all([api("/users"), api("/renters")]);
+      setUsers(userItems);
+      setRenters(renterItems);
+    } catch (reason) {
+      onError(reason.message);
+    } finally {
+      setLoading(false);
+    }
+  }, [onError]);
   useEffect(() => { load(); }, [load]);
 
-  async function create(event) {
+  function update(field, value) {
+    setForm((current) => ({ ...current, [field]: value }));
+  }
+
+  function reset() {
+    setEditingId(null);
+    setForm({ username: "", password: "", is_admin: false, renter_id: "", is_active: true });
+  }
+
+  function edit(item) {
+    setEditingId(item.id);
+    setForm({
+      username: item.username,
+      password: "",
+      is_admin: item.role === "admin",
+      renter_id: item.renter_id ? String(item.renter_id) : "",
+      is_active: item.is_active,
+    });
+    setNoticeKind("error");
+    setNotice("");
+  }
+
+  async function submit(event) {
     event.preventDefault();
     setBusy(true);
     setNotice("");
+    const payload = {
+      username: form.username,
+      is_admin: form.is_admin,
+      renter_id: form.is_admin ? null : Number(form.renter_id),
+      is_active: form.is_active,
+    };
+    if (!editingId || form.password) payload.password = form.password;
     try {
-      await api("/users", { method: "POST", body: JSON.stringify({ username, password }) });
-      setUsername("");
-      setPassword("");
-      setNotice("Lesezugang wurde angelegt.");
+      if (editingId) {
+        await api(`/users/${editingId}`, { method: "PUT", body: JSON.stringify(payload) });
+      } else {
+        await api("/users", { method: "POST", body: JSON.stringify(payload) });
+      }
+      setNoticeKind("success");
+      setNotice(editingId ? "Benutzer wurde aktualisiert." : "Benutzer wurde angelegt.");
+      reset();
       await load();
-    } catch (reason) { setNotice(reason.message); }
-    finally { setBusy(false); }
+    } catch (reason) {
+      setNoticeKind("error");
+      setNotice(reason.message);
+    } finally {
+      setBusy(false);
+    }
   }
 
+  async function remove(item) {
+    if (!window.confirm(`Benutzer „${item.username}“ wirklich löschen?`)) return;
+    setBusy(true);
+    setNotice("");
+    try {
+      await api(`/users/${item.id}`, { method: "DELETE" });
+      setNoticeKind("success");
+      setNotice("Benutzer wurde gelöscht.");
+      if (editingId === item.id) reset();
+      await load();
+    } catch (reason) {
+      setNoticeKind("error");
+      setNotice(reason.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const adminCount = users.filter((item) => item.role === "admin").length;
+
   return <>
-    <div className="page-heading"><div><p className="eyebrow">ZUGRIFFSVERWALTUNG</p><h1>Benutzer</h1><p className="text-muted">Allgemeine Lesezugänge verwalten. Mieter mit eigenem Zugang werden unter „Mieter“ angelegt.</p></div><span className="role-pill"><ShieldCheck size={15} /> Adminbereich</span></div>
+    <div className="page-heading"><div><p className="eyebrow">ZUGRIFFSVERWALTUNG</p><h1>Benutzer</h1><p className="text-muted">Lesezugänge werden einem Mieter zugeordnet. Administratoren haben keine Mieterzuordnung.</p></div><span className="role-pill"><ShieldCheck size={15} /> Adminbereich</span></div>
     <div className="user-admin-grid">
-      <form className="panel create-user-panel" onSubmit={create}><div className="panel-heading"><div><h2>Neuen Lesezugang anlegen</h2><p>Für alte Mieter-Konfigurationen kann der Zugang über das Feld <code>user</code> zugeordnet werden.</p></div><div className="panel-icon"><Plus size={18} /></div></div>
-        <label className="field-label">Benutzername<input required minLength={3} maxLength={64} pattern="[a-zA-Z0-9_.@-]+" value={username} onChange={(event) => setUsername(event.target.value)} /></label>
-        <label className="field-label mt-4">Passwort<input required type="password" minLength={12} value={password} onChange={(event) => setPassword(event.target.value)} /><span className="field-help">Mindestens 12 Zeichen</span></label>
-        <div className="user-form-footer">{notice && <p className={`notice ${notice.includes("angelegt") ? "notice-success" : "notice-error"}`}>{notice}</p>}<button className="button button-primary" disabled={busy}><Plus size={16} /> {busy ? "Wird angelegt…" : "Benutzer anlegen"}</button></div>
+      <form className="panel create-user-panel" onSubmit={submit}>
+        <div className="panel-heading"><div><h2>{editingId ? "Benutzer bearbeiten" : "Neuen Benutzer anlegen"}</h2><p>Admin oder Lesezugang mit zugehörigem Mieter auswählen.</p></div><div className="panel-icon"><Plus size={18} /></div></div>
+        <label className="field-label">Benutzername<input required minLength={3} maxLength={64} pattern="[a-zA-Z0-9_.@-]+" autoComplete="username" value={form.username} onChange={(event) => update("username", event.target.value)} /></label>
+        <label className="field-label mt-4">Passwort<input required={!editingId} type="password" minLength={12} maxLength={1024} autoComplete="new-password" value={form.password} onChange={(event) => update("password", event.target.value)} /><span className="field-help">Mindestens 12 Zeichen{editingId ? "; leer lassen für unverändert" : ""}</span></label>
+        <label className="checkbox-field mt-4"><input type="checkbox" checked={form.is_admin} onChange={(event) => setForm((current) => ({ ...current, is_admin: event.target.checked, renter_id: event.target.checked ? "" : current.renter_id }))} /> Administrator</label>
+        <label className="field-label mt-4">Mieter<select required={!form.is_admin} disabled={form.is_admin} value={form.renter_id} onChange={(event) => update("renter_id", event.target.value)}>
+          <option value="">{form.is_admin ? "Nicht zutreffend für Admins" : "Mieter auswählen"}</option>
+          {renters.map((renter) => <option value={renter.id} key={renter.id}>{renter.first_name} {renter.last_name}</option>)}
+        </select><span className="field-help">{form.is_admin ? "Administratoren sind keinem Mieter zugeordnet." : "Lesezugänge sehen nur die Messwerte dieses Mieters."}</span></label>
+        <label className="checkbox-field mt-4"><input type="checkbox" checked={form.is_active} onChange={(event) => update("is_active", event.target.checked)} /> Konto aktiv</label>
+        <div className="user-form-footer">
+          {notice && <p className={`notice notice-${noticeKind}`}>{notice}</p>}
+          <div className="form-actions">
+            {editingId && <button type="button" className="button button-secondary" onClick={reset}>Abbrechen</button>}
+            <button className="button button-primary" disabled={busy || (!form.is_admin && !form.renter_id)}><Plus size={16} /> {busy ? "Wird gespeichert…" : editingId ? "Änderungen speichern" : "Benutzer anlegen"}</button>
+          </div>
+        </div>
       </form>
-      <div className="panel existing-users-panel"><div className="panel-heading"><div><h2>Vorhandene Zugänge</h2><p>Administratoren und Lesezugänge</p></div><span className="count-pill">{users.length} Benutzer</span></div>
-        <div className="user-table">{users.map((item) => <div className="user-row" key={item.id}><div className="avatar">{item.username.slice(0, 1).toUpperCase()}</div><div className="user-row-name">{item.username}<span>{item.is_active ? "Aktiv" : "Deaktiviert"}</span></div><span className={`role-tag ${item.role === "admin" ? "role-admin" : ""}`}>{item.role === "admin" ? "Admin" : "Lesezugang"}</span></div>)}</div>
-        <p className="field-help mt-4">Admins können alle Daten sehen. Lesezugänge sehen nur ihre zugeordneten Mieter und Mietobjekte.</p>
+      <div className="panel existing-users-panel">
+        <div className="panel-heading"><div><h2>Vorhandene Zugänge</h2><p>Administratoren und Lesezugänge mit Mieterzuordnung</p></div><span className="count-pill">{users.length} Benutzer</span></div>
+        {loading ? <div className="table-empty">Benutzer werden geladen…</div> : <div className="user-table">
+          {users.map((item) => <div className="user-row" key={item.id}>
+            <div className="avatar">{item.username.slice(0, 1).toUpperCase()}</div>
+            <div className="user-row-name">{item.username}<span>{item.renter ? `Mieter: ${item.renter}` : item.role === "admin" ? "Kein Mieter (Admin)" : "Kein Mieter zugeordnet"} · {item.is_active ? "Aktiv" : "Deaktiviert"}</span></div>
+            <span className={`role-tag ${item.role === "admin" ? "role-admin" : ""}`}>{item.role === "admin" ? "Admin" : "Lesezugang"}</span>
+            <div className="row-actions">
+              <button type="button" className="icon-button" aria-label={`Benutzer ${item.username} bearbeiten`} title="Bearbeiten" onClick={() => edit(item)}><Pencil size={16} /></button>
+              <button type="button" className="icon-button danger-button" aria-label={`Benutzer ${item.username} löschen`} title={item.role === "admin" && adminCount <= 1 ? "Der letzte Admin kann nicht gelöscht werden" : "Löschen"} disabled={item.role === "admin" && adminCount <= 1} onClick={() => remove(item)}><Trash2 size={16} /></button>
+            </div>
+          </div>)}
+          {!users.length && <div className="table-empty">Noch keine Benutzer angelegt.</div>}
+        </div>}
+        <p className="field-help mt-4">Admins können alle Daten sehen. Lesezugänge sehen nur die Messwerte des zugeordneten Mieters.</p>
       </div>
     </div>
   </>;

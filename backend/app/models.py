@@ -1,6 +1,6 @@
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 
-from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Index, Integer, JSON, String, Text
+from sqlalchemy import Boolean, Date, DateTime, Float, ForeignKey, Index, Integer, JSON, LargeBinary, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from .database import Base
@@ -18,6 +18,9 @@ class User(Base):
     password_hash: Mapped[str] = mapped_column(String(255))
     role: Mapped[str] = mapped_column(String(16), default="user")
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    renter_id: Mapped[int | None] = mapped_column(
+        ForeignKey("renters.id", ondelete="SET NULL"), nullable=True, index=True
+    )
 
 
 class Renter(Base):
@@ -31,8 +34,12 @@ class Renter(Base):
     postal_code: Mapped[str] = mapped_column(String(20), default="")
     email: Mapped[str] = mapped_column(String(255), default="")
     phone: Mapped[str] = mapped_column(String(80), default="")
-    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"), unique=True)
-    user: Mapped[User] = relationship()
+    move_in_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    move_out_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    user_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), unique=True, nullable=True
+    )
+    user: Mapped[User | None] = relationship(foreign_keys=[user_id])
     rental_objects: Mapped[list["RentalObject"]] = relationship(back_populates="renter")
 
 
@@ -60,6 +67,7 @@ class MeterDefinition(Base):
     name: Mapped[str] = mapped_column(String(160))
     manufacturer: Mapped[str] = mapped_column(String(120), default="")
     model: Mapped[str] = mapped_column(String(120), default="")
+    kind: Mapped[str] = mapped_column(String(16), default="strom")
     config: Mapped[dict] = mapped_column(JSON)
 
 
@@ -98,6 +106,8 @@ class Device(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     site_id: Mapped[int] = mapped_column(ForeignKey("sites.id", ondelete="CASCADE"), index=True)
     name: Mapped[str] = mapped_column(String(160))
+    meter_number: Mapped[str] = mapped_column(String(100), default="")
+    kind: Mapped[str] = mapped_column(String(16), default="strom")
     host: Mapped[str] = mapped_column(String(255))
     port: Mapped[int] = mapped_column(Integer, default=502)
     unit_id: Mapped[int] = mapped_column(Integer, default=1)
@@ -144,3 +154,36 @@ class AppMetadata(Base):
 
     key: Mapped[str] = mapped_column(String(255), primary_key=True)
     value: Mapped[str] = mapped_column(Text, default="")
+
+
+class InvoiceSettings(Base):
+    __tablename__ = "invoice_settings"
+
+    id: Mapped[int] = mapped_column(primary_key=True, default=1)
+    issuer_name: Mapped[str] = mapped_column(String(160), default="")
+    issuer_street: Mapped[str] = mapped_column(String(255), default="")
+    issuer_postal_code: Mapped[str] = mapped_column(String(20), default="")
+    issuer_city: Mapped[str] = mapped_column(String(120), default="")
+    issuer_email: Mapped[str] = mapped_column(String(255), default="")
+    issuer_phone: Mapped[str] = mapped_column(String(80), default="")
+
+
+class Invoice(Base):
+    __tablename__ = "invoices"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    renter_id: Mapped[int | None] = mapped_column(
+        ForeignKey("renters.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    renter_name: Mapped[str] = mapped_column(String(240), default="")
+    rental_object_names: Mapped[str] = mapped_column(Text, default="")
+    invoice_type: Mapped[str] = mapped_column(String(16))
+    year: Mapped[int] = mapped_column(Integer)
+    month: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    period_start: Mapped[date | None] = mapped_column(Date, nullable=True)
+    period_end: Mapped[date | None] = mapped_column(Date, nullable=True)
+    header_text: Mapped[str] = mapped_column(Text, default="")
+    footer_text: Mapped[str] = mapped_column(Text, default="")
+    filename: Mapped[str] = mapped_column(String(255), default="")
+    pdf_content: Mapped[bytes] = mapped_column(LargeBinary)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)

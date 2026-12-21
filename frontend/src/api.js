@@ -37,6 +37,34 @@ export async function api(path, options = {}) {
   return payload;
 }
 
+export async function downloadApiFile(path, options = {}) {
+  const headers = new Headers(options.headers || {});
+  const token = getToken();
+  if (token) headers.set("Authorization", `Bearer ${token}`);
+  if (options.body && !(options.body instanceof FormData)) {
+    headers.set("Content-Type", "application/json");
+  }
+  const response = await fetch(`${API_URL}/api${path}`, { ...options, headers });
+  if (!response.ok) {
+    const payload = await response.json().catch(() => null);
+    if (response.status === 401) saveToken(null);
+    throw new Error(responseError(payload, response.status));
+  }
+  const blob = await response.blob();
+  const disposition = response.headers.get("Content-Disposition") || "";
+  const filename = disposition.match(/filename="([^"]+)"/i)?.[1]
+    || disposition.match(/filename=([^;]+)/i)?.[1]
+    || "abrechnung.pdf";
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 0);
+}
+
 export function dateTime(value) {
   return new Intl.DateTimeFormat("de-DE", {
     dateStyle: "medium",

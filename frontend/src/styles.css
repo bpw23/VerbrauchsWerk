@@ -247,3 +247,24 @@ td:first-child { align-items: center; color: #35465e; display: flex; gap: 8px; f
   .stat-value { font-size: 16px; }
   .login-card { padding: 26px 22px; }
 }
+
+.meter-kind-label { align-items: center; display: inline-flex; gap: 6px; }
+.meter-kind-label svg { color: #287d69; flex: 0 0 auto; }
+.point-editor-actions, .point-editor-add { align-items: center; display: flex; gap: 8px; }
+.point-editor-add { margin-bottom: 10px; }
+.point-card-heading { margin-bottom: 0; }
+.point-card-heading + .form-grid { margin-top: 12px; }
+.point-card-toggle { align-items: center; background: transparent; border: 0; color: inherit; display: flex; gap: 7px; padding: 0; text-align: left; }
+.point-card-toggle svg, .point-editor-actions svg { transition: transform .15s ease; }
+.rotate-180 { transform: rotate(180deg); }
+.searchable-select { position: relative; }
+.searchable-select > input { padding-right: 34px !important; }
+.searchable-select-toggle { background: transparent; border: 0; color: #718096; padding: 0; position: absolute; right: 11px; top: 20px; }
+.searchable-dropdown { background: #fff; border: 1px solid #dfe5ec; border-radius: 8px; box-shadow: 0 10px 28px #17243b20; left: 0; max-height: 280px; overflow-y: auto; position: absolute; top: calc(100% + 5px); width: 100%; z-index: 40; }
+.searchable-group-label { color: #8995a6; font-size: 10px; font-weight: 750; letter-spacing: .5px; padding: 10px 11px 4px; text-transform: uppercase; }
+.searchable-option { background: #fff; border: 0; display: block; padding: 9px 11px; text-align: left; width: 100%; }
+.searchable-option:hover, .searchable-option.active { background: #eaf4f0; }
+.searchable-option small { color: #8995a6; display: block; font-size: 10px; margin-top: 3px; }
+.searchable-empty { color: #8995a6; font-size: 12px; padding: 14px 11px; }
+.invoice-settings { margin-bottom: 20px; }
+.invoice-layout { align-items: start; }

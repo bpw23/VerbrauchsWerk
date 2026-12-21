@@ -1,0 +1,131 @@
+import os
+from datetime import date, datetime, timezone
+
+import pytest
+from fastapi import HTTPException
+from sqlalchemy import create_engine
+from sqlalchemy.orm import Session
+
+os.environ.setdefault("SECRET_KEY", "test-secret-key-with-at-least-32-characters")
+
+from app.database import Base
+from app.main import (
+    create_invoice_pdf,
+    download_invoice_pdf,
+    list_invoices,
+    update_invoice_settings,
+)
+from app.models import Device, Invoice, MeasurementPoint, Reading, RentalObject, Renter, Site, Tenant, User
+from app.schemas import InvoiceGenerateInput, InvoiceSettingsInput
+
+
+@pytest.fixture()
+def db():
+    engine = create_engine("sqlite:///:memory:")
+    Base.metadata.create_all(engine)
+    with Session(engine) as session:
+        yield session
+
+
+def make_invoice_data(db):
+    admin = User(username="admin", password_hash="x", role="admin")
+    primary = User(username="primary", password_hash="x", role="user")
+    db.add_all([admin, primary])
+    db.flush()
+    renter = Renter(
+        first_name="Max", last_name="Muster", street="Hauptstr. 1",
+        postal_code="10115", city="Berlin", user_id=primary.id,
+        move_in_date=date(2024, 1, 1), move_out_date=date(2024, 12, 31),
+    )
+    db.add(renter)
+    db.flush()
+    primary.renter_id = renter.id
+    rental_object = RentalObject(name="Wohnung 1", renter_id=renter.id)
+    tenant = Tenant(name="Rechnungssystem")
+    db.add_all([rental_object, tenant])
+    db.flush()
+    site = Site(tenant_id=tenant.id, rental_object_id=rental_object.id, name="Messstelle")
+    db.add(site)
+    db.flush()
+    device = Device(site_id=site.id, name="SDM", meter_number="SDM-001", host="192.0.2.1")
+    db.add(device)
+    db.flush()
+    point = MeasurementPoint(
+        device_id=device.id, name="Wirkenergie", unit="kWh",
+        register={"address": 72, "data_type": "float32"},
+    )
+    db.add(point)
+    db.flush()
+    for timestamp, value in [
+        (datetime(2023, 12, 15, tzinfo=timezone.utc), 100),
+        (datetime(2024, 1, 10, tzinfo=timezone.utc), 150),
+        (datetime(2024, 2, 10, tzinfo=timezone.utc), 180),
+    ]:
+        db.add(Reading(point_id=point.id, timestamp=timestamp, value=value))
+    db.commit()
+    return admin, primary, renter, device
+
+
+def test_settings_and_monthly_pdf_are_stored_and_downloadable(db):
+    admin, _primary, renter, _device = make_invoice_data(db)
+    settings = update_invoice_settings(InvoiceSettingsInput.model_validate({
+        "issuer_name": "Hausverwaltung Müller",
+        "issuer_street": "Verwaltungsweg 2",
+        "issuer_postal_code": "10117",
+        "issuer_city": "Berlin",
+        "issuer_email": "rechnung@example.test",
+    }), admin, db)
+    assert settings["issuer_name"] == "Hausverwaltung Müller"
+
+    response = create_invoice_pdf(InvoiceGenerateInput.model_validate({
+        "renter_id": renter.id, "invoice_type": "monthly", "year": 2024, "month": 1,
+        "header_text": "Header-Text", "footer_text": "Footer-Text",
+    }), admin, db)
+
+    assert response.media_type == "application/pdf"
+    assert response.body.startswith(b"%PDF")
+    invoices = list_invoices(user=admin, db=db)
+    assert len(invoices) == 1
+    assert invoices[0]["renter_name"] == "Max Muster"
+    stored = db.get(Invoice, invoices[0]["id"])
+    assert stored.header_text == "Header-Text"
+    assert stored.footer_text == "Footer-Text"
+    downloaded = download_invoice_pdf(stored.id, admin, db)
+    assert downloaded.body == response.body
+
+
+def test_yearly_pdf_uses_rental_period_and_rejects_outside_month(db):
+    admin, _primary, renter, _device = make_invoice_data(db)
+    renter.move_in_date = date(2024, 2, 1)
+    renter.move_out_date = date(2024, 11, 30)
+    db.commit()
+
+    response = create_invoice_pdf(InvoiceGenerateInput.model_validate({
+        "renter_id": renter.id, "invoice_type": "yearly", "year": 2024,
+    }), admin, db)
+
+    assert response.body.startswith(b"%PDF")
+    stored = list_invoices(user=admin, db=db)[0]
+    assert stored["period_start"] == "2024-02-01"
+    assert stored["period_end"] == "2024-11-30"
+    with pytest.raises(HTTPException, match="nicht im Mietobjekt"):
+        create_invoice_pdf(InvoiceGenerateInput.model_validate({
+            "renter_id": renter.id, "invoice_type": "monthly", "year": 2024, "month": 1,
+        }), admin, db)
+
+
+def test_invoice_pdf_is_limited_to_assigned_renter(db):
+    _admin, primary, renter, _device = make_invoice_data(db)
+    other = User(username="other", password_hash="x", role="user", renter_id=renter.id + 100)
+    db.add(other)
+    db.commit()
+
+    with pytest.raises(HTTPException, match="Keine Berechtigung"):
+        create_invoice_pdf(InvoiceGenerateInput.model_validate({
+            "renter_id": renter.id, "invoice_type": "monthly", "year": 2024, "month": 1,
+        }), other, db)
+
+    own = create_invoice_pdf(InvoiceGenerateInput.model_validate({
+        "renter_id": renter.id, "invoice_type": "monthly", "year": 2024, "month": 1,
+    }), primary, db)
+    assert own.body.startswith(b"%PDF")

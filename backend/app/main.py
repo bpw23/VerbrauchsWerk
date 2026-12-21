@@ -2,21 +2,27 @@ import asyncio
 import json
 import logging
 import os
-from contextlib import asynccontextmanager
-from datetime import datetime, timedelta, timezone
+from contextlib import asynccontextmanager, contextmanager
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
-from fastapi import Depends, FastAPI, HTTPException, Query
+from fastapi import Depends, FastAPI, HTTPException, Query, Response
 from fastapi.middleware.cors import CORSMiddleware
-from sqlalchemy import or_, select
+from sqlalchemy import and_, or_, select
 from sqlalchemy.orm import Session, joinedload
 
 from .auth import create_access_token, get_current_user, get_db, hash_password, require_admin, verify_password
 from .database import SessionLocal, initialize_database
-from .models import AppMetadata, Device, MeterDefinition, MeasurementPoint, Reading, RentalObject, Renter, Site, Tenant, User
+from .models import (
+    AppMetadata, Device, Invoice, InvoiceSettings, MeterDefinition, MeasurementPoint,
+    Reading, RentalObject, Renter, Site, Tenant, User,
+)
 from .modbus import poll_rental_object, poll_tenant
+from .invoicing import MONTH_NAMES, build_invoice_pdf
 from .schemas import (
     ConfigurationInput,
+    InvoiceGenerateInput,
+    InvoiceSettingsInput,
     LoginInput,
     MeterDefinitionCollection,
     MeterInput,
@@ -27,6 +33,7 @@ from .schemas import (
     RenterUpdateInput,
     SiteInput,
     UserCreateInput,
+    UserUpdateInput,
 )
 
 logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO"))
@@ -36,6 +43,22 @@ INTERNAL_TENANT_PREFIX = "__rental_object__:"
 
 def _utc(value: datetime) -> datetime:
     return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value
+
+
+def _rental_object_scope(user: User):
+    if user.renter_id is not None:
+        return RentalObject.renter_id == user.renter_id
+    # Bestehende primäre Mieterzugänge ohne neue Zuordnungs-Spalte.
+    return Renter.user_id == user.id
+
+
+def _legacy_tenant_scope(user: User):
+    if user.renter_id is not None:
+        return Tenant.user_id == user.id
+    return and_(
+        Tenant.user_id == user.id,
+        select(Renter.id).where(Renter.user_id == user.id).exists(),
+    )
 
 
 def _configuration(db: Session) -> dict:
@@ -64,6 +87,8 @@ def _configuration(db: Session) -> dict:
                 "devices": [{
                     "id": device.id,
                     "name": device.name,
+                    "meter_number": device.meter_number,
+                    "kind": device.kind,
                     "host": device.host,
                     "port": device.port,
                     "unit_id": device.unit_id,
@@ -107,6 +132,8 @@ def _configuration(db: Session) -> dict:
                 "devices": [{
                     "id": device.id,
                     "name": device.name,
+                    "meter_number": device.meter_number,
+                    "kind": device.kind,
                     "host": device.host,
                     "port": device.port,
                     "unit_id": device.unit_id,
@@ -144,6 +171,7 @@ def _upsert(
     parent_id: int | None = None,
     scope: dict | None = None,
     allow_parent_move: bool = False,
+    preserve_missing: set[str] | None = None,
 ):
     scope = scope or {}
     instance = db.get(model, item.id) if item.id is not None else None
@@ -170,6 +198,9 @@ def _upsert(
         "id", "sites", "devices", "points", "register", "meter_definition", "renter_id",
         "rental_object_id",
     })
+    for field in preserve_missing or set():
+        if field not in item.model_fields_set:
+            values.pop(field, None)
     for key, value in values.items():
         if key == "user":
             continue
@@ -179,6 +210,10 @@ def _upsert(
     if hasattr(item, "register"):
         instance.register = item.register.model_dump()
     return instance
+
+
+def _ensure_meter_number(device: Device) -> None:
+    device.meter_number = (device.meter_number or "").strip() or f"ALT-{device.id}"
 
 
 def _profile_points(db: Session, key: str | None) -> list[PointInput]:
@@ -221,8 +256,13 @@ def import_configuration(db: Session, config: ConfigurationInput) -> None:
             site.rental_object_id = None
             db.flush()
             for device_data in site_data.devices:
-                device = _upsert(db, Device, device_data, "site_id", site.id)
-                device.meter_definition_id = _meter_definition_id(db, device_data.meter_definition)
+                device = _upsert(
+                    db, Device, device_data, "site_id", site.id,
+                    preserve_missing={"meter_number"},
+                )
+                _set_meter_definition(db, device, device_data.meter_definition)
+                db.flush()
+                _ensure_meter_number(device)
                 db.flush()
                 point_data_list = device_data.points or _profile_points(db, device_data.meter_definition)
                 for point_data in point_data_list:
@@ -246,8 +286,13 @@ def import_configuration(db: Session, config: ConfigurationInput) -> None:
                 site.rental_object_id = rental_object.id
                 db.flush()
                 for device_data in site_data.devices:
-                    device = _upsert(db, Device, device_data, "site_id", site.id)
-                    device.meter_definition_id = _meter_definition_id(db, device_data.meter_definition)
+                    device = _upsert(
+                        db, Device, device_data, "site_id", site.id,
+                        preserve_missing={"meter_number"},
+                    )
+                    _set_meter_definition(db, device, device_data.meter_definition)
+                    db.flush()
+                    _ensure_meter_number(device)
                     db.flush()
                     point_data_list = device_data.points or _profile_points(db, device_data.meter_definition)
                     for point_data in point_data_list:
@@ -262,6 +307,13 @@ def _meter_definition_id(db: Session, key: str | None) -> int | None:
     if definition is None:
         raise HTTPException(status_code=400, detail=f"Geräteprofil '{key}' existiert nicht")
     return definition.id
+
+
+def _set_meter_definition(db: Session, device: Device, key: str | None) -> None:
+    definition_id = _meter_definition_id(db, key)
+    device.meter_definition_id = definition_id
+    if definition_id is not None:
+        device.kind = db.get(MeterDefinition, definition_id).kind
 
 
 def _unassigned_site(db: Session) -> Site:
@@ -350,6 +402,8 @@ def _meter_payload(item: Device) -> dict:
     return {
         "id": item.id,
         "name": item.name,
+        "meter_number": item.meter_number,
+        "kind": item.kind,
         "host": item.host,
         "port": item.port,
         "unit_id": item.unit_id,
@@ -400,6 +454,7 @@ def _seed_meter_definitions() -> None:
                         name=definition.name,
                         manufacturer=definition.manufacturer,
                         model=definition.model,
+                        kind=definition.config.kind,
                         config=definition.config.model_dump(),
                     ))
             db.add(AppMetadata(key=marker_key, value="seeded"))
@@ -485,7 +540,7 @@ def me(user: User = Depends(get_current_user)):
 def list_tenants(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     query = select(Tenant).order_by(Tenant.name)
     if user.role != "admin":
-        query = query.where(Tenant.user_id == user.id)
+        query = query.where(_legacy_tenant_scope(user))
     return [
         {"id": t.id, "name": t.name, "interval_minutes": t.interval_minutes, "kind": "tenant"}
         for t in db.scalars(query)
@@ -502,7 +557,7 @@ def list_rental_objects(user: User = Depends(get_current_user), db: Session = De
         .order_by(RentalObject.name)
     )
     if user.role != "admin":
-        query = query.where(Renter.user_id == user.id)
+        query = query.where(_rental_object_scope(user))
     return [_rental_object_payload(item) for item in db.scalars(query)]
 
 
@@ -576,6 +631,14 @@ def _rental_object_payload(item: RentalObject) -> dict:
     }
 
 
+def _date_payload(value: date | None) -> str | None:
+    return value.isoformat() if value else None
+
+
+def _renter_is_former(item: Renter) -> bool:
+    return item.move_out_date is not None and item.move_out_date <= date.today()
+
+
 def _renter_payload(item: Renter) -> dict:
     return {
         "id": item.id,
@@ -586,8 +649,11 @@ def _renter_payload(item: Renter) -> dict:
         "postal_code": item.postal_code,
         "email": item.email,
         "phone": item.phone,
+        "move_in_date": _date_payload(item.move_in_date),
+        "move_out_date": _date_payload(item.move_out_date),
+        "is_former": _renter_is_former(item),
         "user_id": item.user_id,
-        "username": item.user.username,
+        "username": item.user.username if item.user else "",
     }
 
 
@@ -596,6 +662,27 @@ def list_renters(_admin: User = Depends(require_admin), db: Session = Depends(ge
     return [_renter_payload(item) for item in db.scalars(
         select(Renter).options(joinedload(Renter.user)).order_by(Renter.last_name, Renter.first_name)
     )]
+
+
+@app.get("/api/consumption/renters")
+def list_consumption_renters(
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    query = select(Renter).options(joinedload(Renter.rental_objects))
+    if user.role != "admin":
+        conditions = [Renter.user_id == user.id]
+        if user.renter_id is not None:
+            conditions.append(Renter.id == user.renter_id)
+        query = query.where(or_(*conditions))
+    return [{
+        "id": item.id,
+        "name": f"{item.first_name} {item.last_name}",
+        "move_in_date": _date_payload(item.move_in_date),
+        "move_out_date": _date_payload(item.move_out_date),
+        "is_former": _renter_is_former(item),
+        "rental_object_ids": [rental_object.id for rental_object in item.rental_objects],
+    } for item in db.scalars(query.order_by(Renter.last_name, Renter.first_name)).unique()]
 
 
 @app.post("/api/renters", status_code=201)
@@ -612,6 +699,8 @@ def create_renter(
     renter_data = data.model_dump(exclude={"username", "password"})
     item = Renter(**renter_data, user_id=user.id)
     db.add(item)
+    db.flush()
+    user.renter_id = item.id
     db.commit()
     db.refresh(item)
     return _renter_payload(item)
@@ -627,13 +716,34 @@ def update_renter(
     item = db.get(Renter, renter_id)
     if item is None:
         raise HTTPException(status_code=404, detail="Mieter nicht gefunden")
-    username_owner = db.scalar(select(User).where(User.username == data.username))
-    if username_owner is not None and username_owner.id != item.user_id:
-        raise HTTPException(status_code=409, detail="Benutzername ist bereits vergeben")
-    item.user.username = data.username
-    if data.password:
-        item.user.password_hash = hash_password(data.password)
+    move_in = data.move_in_date if "move_in_date" in data.model_fields_set else item.move_in_date
+    move_out = data.move_out_date if "move_out_date" in data.model_fields_set else item.move_out_date
+    if move_in and move_out and move_out < move_in:
+        raise HTTPException(status_code=400, detail="Das Auszugsdatum darf nicht vor dem Einzugsdatum liegen")
+    if data.username:
+        username_owner = db.scalar(select(User).where(User.username == data.username))
+        if username_owner is not None and username_owner.id != item.user_id:
+            raise HTTPException(status_code=409, detail="Benutzername ist bereits vergeben")
+    if item.user is not None:
+        if data.username:
+            item.user.username = data.username
+        item.user.renter_id = item.id
+        if data.password:
+            item.user.password_hash = hash_password(data.password)
+    elif data.username:
+        if not data.password:
+            raise HTTPException(status_code=400, detail="Für einen neuen primären Lesezugang ist ein Passwort erforderlich")
+        user = User(username=data.username, password_hash=hash_password(data.password), role="user")
+        db.add(user)
+        db.flush()
+        item.user_id = user.id
+        item.user = user
+        user.renter_id = item.id
+    elif data.password:
+        raise HTTPException(status_code=400, detail="Für ein Passwort wird ein Benutzername benötigt")
     for key, value in data.model_dump(exclude={"username", "password"}).items():
+        if key in {"move_in_date", "move_out_date"} and key not in data.model_fields_set:
+            continue
         setattr(item, key, value)
     db.commit()
     db.refresh(item)
@@ -651,8 +761,15 @@ def delete_renter(
         raise HTTPException(status_code=404, detail="Mieter nicht gefunden")
     if item.rental_objects:
         raise HTTPException(status_code=409, detail="Mieter kann erst gelöscht werden, wenn keine Mietobjekte mehr zugeordnet sind")
+    additional_users = [
+        user for user in db.scalars(select(User).where(User.renter_id == item.id)).all()
+        if user.id != item.user_id
+    ]
+    if additional_users:
+        raise HTTPException(status_code=409, detail="Mieter kann erst gelöscht werden, wenn weitere Benutzer entfernt oder neu zugeordnet sind")
     db.delete(item)
-    db.delete(item.user)
+    if item.user is not None:
+        db.delete(item.user)
     db.commit()
 
 
@@ -662,6 +779,7 @@ def _meter_definition_payload(item: MeterDefinition) -> dict:
         "name": item.name,
         "manufacturer": item.manufacturer,
         "model": item.model,
+        "kind": item.kind,
         "config": item.config,
     }
 
@@ -680,6 +798,7 @@ def _save_meter_definition(db: Session, entry: MeterDefinitionInput) -> MeterDef
     item.name = entry.name
     item.manufacturer = entry.manufacturer
     item.model = entry.model
+    item.kind = entry.config.kind
     item.config = entry.config.model_dump()
     return item
 
@@ -742,6 +861,7 @@ def delete_meter_definition(
 @app.get("/api/meters")
 def list_meters(
     rental_object_id: int | None = None,
+    renter_id: int | None = None,
     tenant_id: int | None = None,
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
@@ -754,11 +874,13 @@ def list_meters(
     )
     if user.role != "admin":
         query = query.where(or_(
-            Site.tenant_id.in_(select(Tenant.id).where(Tenant.user_id == user.id)),
-            Renter.user_id == user.id,
+            Site.tenant_id.in_(select(Tenant.id).where(_legacy_tenant_scope(user))),
+            _rental_object_scope(user),
         ))
     if rental_object_id is not None:
         query = query.where(Site.rental_object_id == rental_object_id)
+    if renter_id is not None:
+        query = query.where(RentalObject.renter_id == renter_id)
     if tenant_id is not None:
         query = query.where(Site.tenant_id == tenant_id)
     return [
@@ -780,6 +902,8 @@ def create_meter(
     item = Device(
         site=site,
         name=data.name,
+        meter_number=data.meter_number.strip(),
+        kind=data.kind,
         host=data.host,
         port=data.port,
         unit_id=data.unit_id,
@@ -788,7 +912,7 @@ def create_meter(
     )
     db.add(item)
     db.flush()
-    item.meter_definition_id = _meter_definition_id(db, data.meter_definition)
+    _set_meter_definition(db, item, data.meter_definition)
     point_inputs = data.points
     if point_inputs is None and item.meter_definition_id is not None:
         point_inputs = _profile_points(db, data.meter_definition)
@@ -808,9 +932,10 @@ def update_meter(
     item = db.get(Device, meter_id)
     if item is None:
         raise HTTPException(status_code=404, detail="Zähler nicht gefunden")
-    for key in ("name", "host", "port", "unit_id", "enabled", "comment"):
+    for key in ("name", "meter_number", "kind", "host", "port", "unit_id", "enabled", "comment"):
         setattr(item, key, getattr(data, key))
-    item.meter_definition_id = _meter_definition_id(db, data.meter_definition)
+    item.meter_number = data.meter_number.strip()
+    _set_meter_definition(db, item, data.meter_definition)
     if "rental_object_id" in data.model_fields_set:
         if data.rental_object_id is not None:
             if item.site.rental_object_id != data.rental_object_id:
@@ -857,10 +982,81 @@ def put_configuration(
     return {"status": "ok", "configuration": _configuration(db)}
 
 
+def _user_payload(item: User, db: Session) -> dict:
+    renter = db.get(Renter, item.renter_id) if item.renter_id is not None else None
+    if renter is None:
+        renter = db.scalar(select(Renter).where(Renter.user_id == item.id))
+    return {
+        "id": item.id,
+        "username": item.username,
+        "role": item.role,
+        "is_admin": item.role == "admin",
+        "is_active": item.is_active,
+        "renter_id": renter.id if renter else None,
+        "renter": f"{renter.first_name} {renter.last_name}" if renter else None,
+    }
+
+
+@contextmanager
+def _admin_write_transaction(db: Session):
+    if db.bind.dialect.name != "sqlite":
+        yield db
+        return
+    # Die Authentifizierung hat bereits eine Lese-Transaktion geöffnet.
+    # Sie muss beendet werden, bevor SQLite den Schreiblock anfordert.
+    db.rollback()
+    try:
+        connection = db.connection()
+        connection.exec_driver_sql("BEGIN IMMEDIATE")
+        yield db
+    except Exception:
+        db.rollback()
+        raise
+
+
+def _admin_count(db: Session, active_only: bool = False, exclude_id: int | None = None) -> int:
+    query = select(User).where(User.role == "admin").order_by(User.id).with_for_update()
+    if active_only:
+        query = query.where(User.is_active.is_(True))
+    if exclude_id is not None:
+        query = query.where(User.id != exclude_id)
+    return len(db.scalars(query).all())
+
+
+def _lock_admin_rows(db: Session) -> None:
+    # In fester Reihenfolge sperren, bevor die Zielzeile gelesen wird.
+    db.scalars(
+        select(User).where(User.role == "admin").order_by(User.id).with_for_update()
+    ).all()
+
+
+def _ensure_admin_change_allowed(
+    db: Session,
+    item: User,
+    *,
+    deleting: bool = False,
+    role: str | None = None,
+    active: bool | None = None,
+) -> None:
+    if item.role != "admin":
+        return
+    if deleting:
+        if _admin_count(db) <= 1 or (
+            item.is_active and _admin_count(db, active_only=True, exclude_id=item.id) == 0
+        ):
+            raise HTTPException(status_code=409, detail="Der letzte Admin kann nicht gelöscht werden")
+        return
+    remains_active_admin = role == "admin" and active
+    if item.is_active and not remains_active_admin and _admin_count(
+        db, active_only=True, exclude_id=item.id
+    ) == 0:
+        raise HTTPException(status_code=409, detail="Der letzte aktive Admin kann nicht deaktiviert oder herabgestuft werden")
+
+
 @app.get("/api/users")
 def list_users(_admin: User = Depends(require_admin), db: Session = Depends(get_db)):
     return [
-        {"id": user.id, "username": user.username, "role": user.role, "is_active": user.is_active}
+        _user_payload(user, db)
         for user in db.scalars(select(User).order_by(User.username))
     ]
 
@@ -873,11 +1069,76 @@ def create_user(
 ):
     if db.scalar(select(User).where(User.username == data.username)):
         raise HTTPException(status_code=409, detail="Benutzername ist bereits vergeben")
-    user = User(username=data.username, password_hash=hash_password(data.password), role="user")
+    if not data.is_admin and db.get(Renter, data.renter_id) is None:
+        raise HTTPException(status_code=404, detail="Mieter nicht gefunden")
+    user = User(
+        username=data.username,
+        password_hash=hash_password(data.password),
+        role="admin" if data.is_admin else "user",
+        is_active=data.is_active,
+        renter_id=None if data.is_admin else data.renter_id,
+    )
     db.add(user)
     db.commit()
     db.refresh(user)
-    return {"id": user.id, "username": user.username, "role": user.role}
+    return _user_payload(user, db)
+
+
+@app.put("/api/users/{user_id}")
+def update_user(
+    user_id: int,
+    data: UserUpdateInput,
+    _admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    with _admin_write_transaction(db) as db:
+        _lock_admin_rows(db)
+        item = db.scalar(select(User).where(User.id == user_id))
+        if item is None:
+            raise HTTPException(status_code=404, detail="Benutzer nicht gefunden")
+        username_owner = db.scalar(select(User).where(User.username == data.username))
+        if username_owner is not None and username_owner.id != item.id:
+            raise HTTPException(status_code=409, detail="Benutzername ist bereits vergeben")
+        if not data.is_admin and db.get(Renter, data.renter_id) is None:
+            raise HTTPException(status_code=404, detail="Mieter nicht gefunden")
+        primary_renter = db.scalar(select(Renter).where(Renter.user_id == item.id))
+        if data.is_admin and item.role != "admin" and primary_renter is not None:
+            raise HTTPException(status_code=409, detail="Ein primärer Mieterzugang kann nicht zum Admin werden")
+        if primary_renter is not None and not data.is_admin and data.renter_id != primary_renter.id:
+            raise HTTPException(status_code=409, detail="Die primäre Mieterzuordnung kann nur über die Mieterverwaltung geändert werden")
+        _ensure_admin_change_allowed(
+            db, item, role="admin" if data.is_admin else "user", active=data.is_active
+        )
+        item.username = data.username
+        item.role = "admin" if data.is_admin else "user"
+        item.is_active = data.is_active
+        item.renter_id = None if data.is_admin else data.renter_id
+        if data.password:
+            item.password_hash = hash_password(data.password)
+        db.commit()
+        db.refresh(item)
+        return _user_payload(item, db)
+
+
+@app.delete("/api/users/{user_id}", status_code=204)
+def delete_user(
+    user_id: int,
+    _admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    with _admin_write_transaction(db) as db:
+        _lock_admin_rows(db)
+        item = db.scalar(select(User).where(User.id == user_id))
+        if item is None:
+            raise HTTPException(status_code=404, detail="Benutzer nicht gefunden")
+        _ensure_admin_change_allowed(db, item, deleting=True)
+        primary_renter = db.scalar(select(Renter).where(Renter.user_id == item.id))
+        if primary_renter is not None:
+            primary_renter.user_id = None
+            primary_renter.user = None
+            db.flush()
+        db.delete(item)
+        db.commit()
 
 
 def _db_datetime(value: datetime, db: Session) -> datetime:
@@ -898,7 +1159,7 @@ def _readings_query(user: User):
         .outerjoin(Renter, RentalObject.renter_id == Renter.id)
     )
     if user.role != "admin":
-        query = query.where(or_(Tenant.user_id == user.id, Renter.user_id == user.id))
+        query = query.where(or_(_legacy_tenant_scope(user), _rental_object_scope(user)))
     return query
 
 
@@ -906,6 +1167,7 @@ def _readings_query(user: User):
 def list_readings(
     tenant_id: int | None = None,
     rental_object_id: int | None = None,
+    renter_id: int | None = None,
     device_id: int | None = None,
     limit: int = Query(default=500, ge=1, le=5000),
     since: datetime | None = None,
@@ -918,6 +1180,8 @@ def list_readings(
         query = query.where(Tenant.id == tenant_id)
     if rental_object_id is not None:
         query = query.where(RentalObject.id == rental_object_id)
+    if renter_id is not None:
+        query = query.where(RentalObject.renter_id == renter_id)
     if device_id is not None:
         query = query.where(Device.id == device_id)
     if since is not None:
@@ -946,6 +1210,7 @@ def list_readings(
 def monthly_consumption(
     year: int = Query(..., ge=2000, le=2100),
     rental_object_id: int | None = None,
+    renter_id: int | None = None,
     tenant_id: int | None = None,
     device_id: int | None = None,
     user: User = Depends(get_current_user),
@@ -964,6 +1229,8 @@ def monthly_consumption(
         query = query.where(Tenant.id == tenant_id)
     if rental_object_id is not None:
         query = query.where(RentalObject.id == rental_object_id)
+    if renter_id is not None:
+        query = query.where(RentalObject.renter_id == renter_id)
     if device_id is not None:
         query = query.where(Device.id == device_id)
     rows = db.execute(query.order_by(Reading.timestamp.asc())).all()
@@ -1027,3 +1294,265 @@ def monthly_consumption(
                 "reset": reset,
             })
     return {"year": year, "months": months}
+
+
+def _invoice_settings(db: Session, create: bool = False) -> InvoiceSettings:
+    item = db.get(InvoiceSettings, 1)
+    if item is None:
+        item = InvoiceSettings(id=1)
+        if create:
+            db.add(item)
+            db.flush()
+    return item
+
+
+def _invoice_settings_payload(item: InvoiceSettings) -> dict:
+    return {
+        "issuer_name": item.issuer_name or "",
+        "issuer_street": item.issuer_street or "",
+        "issuer_postal_code": item.issuer_postal_code or "",
+        "issuer_city": item.issuer_city or "",
+        "issuer_email": item.issuer_email or "",
+        "issuer_phone": item.issuer_phone or "",
+    }
+
+
+@app.get("/api/invoice-settings")
+def get_invoice_settings(
+    _admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    return _invoice_settings_payload(_invoice_settings(db))
+
+
+@app.put("/api/invoice-settings")
+def update_invoice_settings(
+    data: InvoiceSettingsInput,
+    _admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    item = _invoice_settings(db, create=True)
+    for key, value in data.model_dump().items():
+        setattr(item, key, value)
+    db.commit()
+    db.refresh(item)
+    return _invoice_settings_payload(item)
+
+
+def _user_can_access_renter(db: Session, user: User, renter_id: int | None) -> bool:
+    if user.role == "admin":
+        return True
+    if renter_id is None:
+        return False
+    if user.renter_id == renter_id:
+        return True
+    return db.scalar(select(Renter.id).where(
+        Renter.id == renter_id, Renter.user_id == user.id,
+    )) is not None
+
+
+def _invoice_period(renter: Renter, year: int, month: int | None) -> tuple[date, date]:
+    year_start = date(year, 1, 1)
+    year_end = date(year, 12, 31)
+    period_start = max(year_start, renter.move_in_date or year_start)
+    period_end = min(year_end, renter.move_out_date or year_end)
+    if month is not None:
+        month_start = date(year, month, 1)
+        next_month = date(year + 1, 1, 1) if month == 12 else date(year, month + 1, 1)
+        month_end = next_month - timedelta(days=1)
+        period_start = max(period_start, month_start)
+        period_end = min(period_end, month_end)
+    if period_start > period_end:
+        raise HTTPException(status_code=400, detail="Der Mieter war im ausgewählten Zeitraum nicht im Mietobjekt")
+    return period_start, period_end
+
+
+def _is_energy_point(point: MeasurementPoint) -> bool:
+    return (
+        point.unit in ["kWh", "kVArh", "kwh", "kvarh"]
+        or "energie" in point.name.lower()
+        or "verbrauch" in point.name.lower()
+    )
+
+
+def _invoice_rows(
+    db: Session,
+    user: User,
+    renter: Renter,
+    year: int,
+    month: int | None,
+) -> tuple[list[dict], date, date, list[RentalObject]]:
+    period_start, period_end = _invoice_period(renter, year, month)
+    objects = db.scalars(
+        select(RentalObject).where(RentalObject.renter_id == renter.id)
+        .order_by(RentalObject.name)
+    ).all()
+    devices = []
+    if objects:
+        devices = db.scalars(
+            select(Device)
+            .join(Site, Device.site_id == Site.id)
+            .where(Site.rental_object_id.in_([item.id for item in objects]))
+            .options(
+                joinedload(Device.site).joinedload(Site.rental_object),
+                joinedload(Device.points),
+            )
+            .order_by(Device.name)
+        ).unique().all()
+
+    monthly = monthly_consumption(
+        year=year,
+        rental_object_id=None,
+        renter_id=renter.id,
+        tenant_id=None,
+        device_id=None,
+        user=user,
+        db=db,
+    )
+    consumption = {
+        (row["month"], row["point_id"]): row
+        for row in monthly["months"]
+    }
+    selected_months = [month] if month is not None else list(range(1, 13))
+    rows = []
+    for device in devices:
+        rental_object = device.site.rental_object
+        for point in device.points:
+            if not _is_energy_point(point):
+                continue
+            for month_number in selected_months:
+                month_start = date(year, month_number, 1)
+                next_month = (
+                    date(year + 1, 1, 1) if month_number == 12
+                    else date(year, month_number + 1, 1)
+                )
+                month_end = next_month - timedelta(days=1)
+                if month_end < period_start or month_start > period_end:
+                    continue
+                consumption_row = consumption.get((month_number, point.id), {})
+                rows.append({
+                    "month": month_number,
+                    "point_id": point.id,
+                    "device_id": device.id,
+                    "device": device.name,
+                    "meter_number": device.meter_number,
+                    "point": point.name,
+                    "unit": point.unit,
+                    "rental_object": rental_object.name if rental_object else device.site.name,
+                    "value": consumption_row.get("value"),
+                    "complete": consumption_row.get("complete", False),
+                    "reset": consumption_row.get("reset", False),
+                })
+    rows.sort(key=lambda row: (row["rental_object"], row["device"], row["point"], row["month"]))
+    return rows, period_start, period_end, objects
+
+
+def _invoice_payload(item: Invoice) -> dict:
+    return {
+        "id": item.id,
+        "renter_id": item.renter_id,
+        "renter_name": item.renter_name,
+        "rental_object_names": item.rental_object_names,
+        "invoice_type": item.invoice_type,
+        "year": item.year,
+        "month": item.month,
+        "period_start": _date_payload(item.period_start),
+        "period_end": _date_payload(item.period_end),
+        "filename": item.filename,
+        "created_at": _utc(item.created_at).isoformat(),
+    }
+
+
+@app.get("/api/invoices")
+def list_invoices(
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    query = select(Invoice).order_by(Invoice.created_at.desc())
+    if user.role != "admin":
+        conditions = [Renter.user_id == user.id]
+        if user.renter_id is not None:
+            conditions.append(Renter.id == user.renter_id)
+        query = query.join(Renter, Invoice.renter_id == Renter.id).where(or_(*conditions))
+    return [_invoice_payload(item) for item in db.scalars(query).all()]
+
+
+@app.post("/api/invoices/pdf")
+def create_invoice_pdf(
+    data: InvoiceGenerateInput,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    renter = db.get(Renter, data.renter_id)
+    if renter is None:
+        raise HTTPException(status_code=404, detail="Mieter nicht gefunden")
+    if not _user_can_access_renter(db, user, renter.id):
+        raise HTTPException(status_code=403, detail="Keine Berechtigung für diesen Mieter")
+
+    rows, period_start, period_end, objects = _invoice_rows(
+        db, user, renter, data.year, data.month,
+    )
+    if data.invoice_type == "monthly":
+        title = f"Monatsabrechnung {MONTH_NAMES[data.month - 1]} {data.year}"
+        period_suffix = f"{data.year}-{data.month:02d}"
+    else:
+        title = f"Jahresabrechnung {data.year}"
+        period_suffix = f"{data.year}-jahr"
+    settings = _invoice_settings(db)
+    pdf_content = build_invoice_pdf({
+        "title": title,
+        "invoice_type": data.invoice_type,
+        "settings": _invoice_settings_payload(settings),
+        "renter": {
+            "name": f"{renter.first_name} {renter.last_name}",
+            "street": renter.street,
+            "postal_code": renter.postal_code,
+            "city": renter.city,
+        },
+        "rental_objects": [item.name for item in objects],
+        "period_label": f"{period_start.strftime('%d.%m.%Y')} – {period_end.strftime('%d.%m.%Y')}",
+        "header_text": data.header_text,
+        "footer_text": data.footer_text,
+        "rows": rows,
+    })
+    filename = f"abrechnung_{renter.id}_{period_suffix}.pdf"
+    invoice = Invoice(
+        renter_id=renter.id,
+        renter_name=f"{renter.first_name} {renter.last_name}",
+        rental_object_names=", ".join(item.name for item in objects),
+        invoice_type=data.invoice_type,
+        year=data.year,
+        month=data.month,
+        period_start=period_start,
+        period_end=period_end,
+        header_text=data.header_text,
+        footer_text=data.footer_text,
+        filename=filename,
+        pdf_content=pdf_content,
+    )
+    db.add(invoice)
+    db.commit()
+    db.refresh(invoice)
+    return Response(
+        content=pdf_content,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="{invoice.filename}"'},
+    )
+
+
+@app.get("/api/invoices/{invoice_id}/pdf")
+def download_invoice_pdf(
+    invoice_id: int,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    item = db.get(Invoice, invoice_id)
+    if item is None:
+        raise HTTPException(status_code=404, detail="Abrechnung nicht gefunden")
+    if not _user_can_access_renter(db, user, item.renter_id):
+        raise HTTPException(status_code=403, detail="Keine Berechtigung für diese Abrechnung")
+    return Response(
+        content=bytes(item.pdf_content),
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="{item.filename}"'},
+    )

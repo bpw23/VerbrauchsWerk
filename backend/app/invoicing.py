@@ -1,0 +1,153 @@
+from io import BytesIO
+from xml.sax.saxutils import escape
+
+from reportlab.lib import colors
+from reportlab.lib.pagesizes import A4, landscape
+from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
+from reportlab.lib.units import mm
+from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+
+
+MONTH_NAMES = [
+    "Januar", "Februar", "März", "April", "Mai", "Juni",
+    "Juli", "August", "September", "Oktober", "November", "Dezember",
+]
+
+
+def _text(value) -> str:
+    return escape(str(value or "")).replace("\n", "<br/>")
+
+
+def _value_text(value) -> str:
+    if value is None:
+        return "—"
+    return f"{value:.3f}".rstrip("0").rstrip(".").replace(".", ",")
+
+
+def _status_text(row: dict) -> str:
+    if row.get("value") is None:
+        return "keine Daten"
+    if row.get("reset"):
+        return "Rücksetzung"
+    if row.get("complete"):
+        return "vollständig"
+    return "unvollständig"
+
+
+def build_invoice_pdf(data: dict) -> bytes:
+    yearly = data["invoice_type"] == "yearly"
+    pagesize = landscape(A4) if yearly else A4
+    buffer = BytesIO()
+    document = SimpleDocTemplate(
+        buffer,
+        pagesize=pagesize,
+        leftMargin=15 * mm,
+        rightMargin=15 * mm,
+        topMargin=18 * mm,
+        bottomMargin=32 * mm,
+        title=data.get("title", "Abrechnung"),
+        author=data.get("settings", {}).get("issuer_name", ""),
+    )
+    styles = getSampleStyleSheet()
+    small = ParagraphStyle(
+        "InvoiceSmall", parent=styles["BodyText"], fontName="Helvetica",
+        fontSize=8, leading=10, textColor=colors.HexColor("#45546a"),
+    )
+    cell_style = ParagraphStyle(
+        "InvoiceCell", parent=small, fontSize=7, leading=9,
+    )
+    story = []
+
+    settings = data.get("settings", {})
+    issuer_name = settings.get("issuer_name", "")
+    if issuer_name:
+        story.append(Paragraph(f"<b>{_text(issuer_name)}</b>", styles["Title"]))
+    issuer_address = "<br/>".join(
+        _text(line) for line in [
+            settings.get("issuer_street", ""),
+            " ".join(part for part in [settings.get("issuer_postal_code", ""), settings.get("issuer_city", "")] if part),
+            settings.get("issuer_email", ""),
+            settings.get("issuer_phone", ""),
+        ] if line
+    )
+    if issuer_address:
+        story.append(Paragraph(issuer_address, small))
+    story.append(Spacer(1, 6 * mm))
+    story.append(Paragraph(_text(data.get("title", "Abrechnung")), styles["Title"]))
+
+    renter = data.get("renter", {})
+    renter_lines = [
+        renter.get("name", ""),
+        renter.get("street", ""),
+        " ".join(part for part in [renter.get("postal_code", ""), renter.get("city", "")] if part),
+    ]
+    story.append(Paragraph("<br/>".join(_text(line) for line in renter_lines if line), small))
+    if data.get("rental_objects"):
+        story.append(Paragraph(f"<b>Mietobjekte:</b> {_text(', '.join(data['rental_objects']))}", small))
+    if data.get("period_label"):
+        story.append(Paragraph(f"<b>Zeitraum:</b> {_text(data['period_label'])}", small))
+    story.append(Spacer(1, 4 * mm))
+
+    if data.get("header_text"):
+        story.append(Paragraph(f"<b>Kopftext</b><br/>{_text(data['header_text'])}", small))
+        story.append(Spacer(1, 4 * mm))
+
+    headers = ["Mietobjekt", "Zähler / Nr.", "Messpunkt"]
+    if yearly:
+        headers.append("Monat")
+    headers.extend(["Verbrauch", "Einheit", "Status"])
+    table_data = [headers]
+    rows = data.get("rows", [])
+    for row in rows:
+        values = [
+            row.get("rental_object", ""),
+            f"{row.get('device', '')} / {row.get('meter_number', '')}",
+            row.get("point", ""),
+        ]
+        if yearly:
+            values.append(MONTH_NAMES[row["month"] - 1])
+        values.extend([
+            _value_text(row.get("value")),
+            row.get("unit", ""),
+            _status_text(row),
+        ])
+        table_data.append([
+            Paragraph(_text(value), cell_style) if index < 3 else value
+            for index, value in enumerate(values)
+        ])
+    if not rows:
+        empty_row = ["Keine Verbrauchsdaten für den ausgewählten Zeitraum."] + [""] * (len(headers) - 1)
+        table_data.append(empty_row)
+
+    if yearly:
+        widths = [30 * mm, 34 * mm, 40 * mm, 20 * mm, 22 * mm, 17 * mm, 25 * mm]
+    else:
+        widths = [28 * mm, 32 * mm, 42 * mm, 21 * mm, 17 * mm, 25 * mm]
+    table = Table(table_data, colWidths=widths, repeatRows=1)
+    table.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#eaf4f0")),
+        ("TEXTCOLOR", (0, 0), (-1, 0), colors.HexColor("#287d69")),
+        ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+        ("FONTNAME", (0, 1), (-1, -1), "Helvetica"),
+        ("FONTSIZE", (0, 0), (-1, -1), 7),
+        ("LEADING", (0, 0), (-1, -1), 9),
+        ("GRID", (0, 0), (-1, -1), 0.25, colors.HexColor("#dfe5ec")),
+        ("VALIGN", (0, 0), (-1, -1), "TOP"),
+        ("TOPPADDING", (0, 0), (-1, -1), 4),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+    ]))
+    story.append(table)
+
+    def draw_footer(canvas, doc):
+        canvas.saveState()
+        width, _height = doc.pagesize
+        canvas.setFont("Helvetica", 7)
+        canvas.drawString(15 * mm, 7 * mm, f"Seite {doc.page}")
+        if data.get("footer_text"):
+            footer = Paragraph(_text(data["footer_text"]), small)
+            footer.wrap(width - 30 * mm, 20 * mm)
+            footer.drawOn(canvas, 15 * mm, 12 * mm)
+        canvas.restoreState()
+
+    document.build(story, onFirstPage=draw_footer, onLaterPages=draw_footer)
+    return buffer.getvalue()

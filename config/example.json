@@ -13,6 +13,8 @@
           "devices": [
             {
               "name": "Kostal Wechselrichter",
+              "meter_number": "KOSTAL-001",
+              "kind": "strom",
               "host": "192.168.1.20",
               "port": 502,
               "unit_id": 1,
@@ -38,6 +40,8 @@
             },
             {
               "name": "Waveshare WSDEV0001",
+              "meter_number": "WS-001",
+              "kind": "strom",
               "host": "192.168.1.21",
               "port": 502,
               "unit_id": 1,

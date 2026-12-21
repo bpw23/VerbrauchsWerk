@@ -1,6 +1,17 @@
+from datetime import date
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+
+MeterKind = Literal["strom", "wasser", "gas", "heizung", "luft"]
+
+
+def _validate_meter_number(value: str) -> str:
+    value = value.strip()
+    if not value:
+        raise ValueError("Zählernummer darf nicht leer sein")
+    return value
 
 
 class RegisterConfig(BaseModel):
@@ -42,6 +53,8 @@ class DeviceInput(BaseModel):
 
     id: int | None = Field(default=None, gt=0)
     name: str = Field(min_length=1, max_length=160)
+    meter_number: str = Field(default="", max_length=100)
+    kind: MeterKind = "strom"
     host: str = Field(min_length=1, max_length=255)
     port: int = Field(default=502, ge=1, le=65535)
     unit_id: int = Field(default=1, ge=0, le=255)
@@ -50,11 +63,18 @@ class DeviceInput(BaseModel):
     comment: str = ""
     points: list[PointInput] = Field(default_factory=list)
 
+    @field_validator("meter_number")
+    @classmethod
+    def validate_meter_number(cls, value: str) -> str:
+        return _validate_meter_number(value)
+
 
 class MeterInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     name: str = Field(min_length=1, max_length=160)
+    meter_number: str = Field(min_length=1, max_length=100)
+    kind: MeterKind = "strom"
     host: str = Field(min_length=1, max_length=255)
     port: int = Field(default=502, ge=1, le=65535)
     unit_id: int = Field(default=1, ge=0, le=255)
@@ -63,6 +83,11 @@ class MeterInput(BaseModel):
     enabled: bool = True
     comment: str = ""
     points: list[PointInput] | None = Field(default=None)
+
+    @field_validator("meter_number")
+    @classmethod
+    def validate_meter_number(cls, value: str) -> str:
+        return _validate_meter_number(value)
 
 
 class SiteInput(BaseModel):
@@ -128,6 +153,7 @@ class MeterProfileConfig(BaseModel):
 
     schema_version: int = Field(default=1, ge=1)
     protocol: Literal["modbus_tcp"] = "modbus_tcp"
+    kind: MeterKind = "strom"
     description: str = ""
     documentation_url: str = ""
     defaults: MeterDefaults = Field(default_factory=MeterDefaults)
@@ -168,14 +194,24 @@ class RenterFields(BaseModel):
     postal_code: str = Field(default="", max_length=20)
     email: str = Field(default="", max_length=255)
     phone: str = Field(default="", max_length=80)
+    move_in_date: date | None = None
+    move_out_date: date | None = None
     username: str = Field(min_length=3, max_length=64, pattern=r"^[a-zA-Z0-9_.@-]+$")
+
+    @model_validator(mode="after")
+    def validate_dates(self):
+        if self.move_in_date and self.move_out_date and self.move_out_date < self.move_in_date:
+            raise ValueError("Das Auszugsdatum darf nicht vor dem Einzugsdatum liegen")
+        return self
 
 
 class RenterCreateInput(RenterFields):
     password: str = Field(min_length=12, max_length=1024)
+    move_in_date: date = Field(default_factory=date.today)
 
 
 class RenterUpdateInput(RenterFields):
+    username: str | None = Field(default=None, min_length=3, max_length=64, pattern=r"^[a-zA-Z0-9_.@-]+$")
     password: str | None = Field(default=None, min_length=12, max_length=1024)
 
 
@@ -197,6 +233,56 @@ class LoginInput(BaseModel):
     password: str = Field(min_length=1, max_length=1024)
 
 
-class UserCreateInput(BaseModel):
+class UserFields(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     username: str = Field(min_length=3, max_length=64, pattern=r"^[a-zA-Z0-9_.@-]+$")
+    is_admin: bool = False
+    renter_id: int | None = Field(default=None, gt=0)
+    is_active: bool = True
+
+    @model_validator(mode="after")
+    def validate_assignment(self):
+        if self.is_admin and self.renter_id is not None:
+            raise ValueError("Administratoren dürfen keinem Mieter zugeordnet sein")
+        if not self.is_admin and self.renter_id is None:
+            raise ValueError("Lesezugänge müssen einem Mieter zugeordnet sein")
+        return self
+
+
+class UserCreateInput(UserFields):
     password: str = Field(min_length=12, max_length=1024)
+
+
+class UserUpdateInput(UserFields):
+    password: str | None = Field(default=None, min_length=12, max_length=1024)
+
+
+class InvoiceSettingsInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    issuer_name: str = Field(default="", max_length=160)
+    issuer_street: str = Field(default="", max_length=255)
+    issuer_postal_code: str = Field(default="", max_length=20)
+    issuer_city: str = Field(default="", max_length=120)
+    issuer_email: str = Field(default="", max_length=255)
+    issuer_phone: str = Field(default="", max_length=80)
+
+
+class InvoiceGenerateInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    renter_id: int = Field(gt=0)
+    invoice_type: Literal["monthly", "yearly"]
+    year: int = Field(ge=2000, le=2100)
+    month: int | None = Field(default=None, ge=1, le=12)
+    header_text: str = Field(default="", max_length=2000)
+    footer_text: str = Field(default="", max_length=2000)
+
+    @model_validator(mode="after")
+    def validate_period(self):
+        if self.invoice_type == "monthly" and self.month is None:
+            raise ValueError("Für eine Monatsabrechnung ist ein Monat erforderlich")
+        if self.invoice_type == "yearly" and self.month is not None:
+            raise ValueError("Eine Jahresabrechnung darf keinen Monat enthalten")
+        return self

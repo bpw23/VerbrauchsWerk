@@ -6,6 +6,7 @@
   "config": {
     "schema_version": 1,
     "protocol": "modbus_tcp",
+    "kind": "strom",
     "description": "Eastron SDM-72D-M: Input-Register (FC04), IEEE-754 Float32 in zwei Registern. Byte- und Wortreihenfolge vor Inbetriebnahme mit einem bekannten Messwert prüfen.",
     "documentation_url": "https://voltrus.id/registers/eastron/sdm72d/",
     "defaults": {
