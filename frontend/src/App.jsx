@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Activity, Building2, ChevronDown, CircleHelp, FileText, Gauge, LogOut, Pencil, Plus, RefreshCw,
-  ShieldCheck, Trash2, Users, X, Zap,
+  ShieldCheck, Trash2, Users, X, Zap, Settings2,
 } from "lucide-react";
 import {
   CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis,
@@ -10,6 +10,7 @@ import { api, dateTime, getToken, saveToken } from "./api.js";
 import { RentalObjectManagement, RenterManagement } from "./Management.jsx";
 import { MeterManagement } from "./Meters.jsx";
 import { InvoiceManagement } from "./Invoices.jsx";
+import { SettingsManagement } from "./Settings.jsx";
 
 const colors = ["#287d69", "#e7a14b", "#6687d8", "#c66d82", "#8d72bd", "#54a5a2"];
 const monthNames = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"];
@@ -20,6 +21,7 @@ const pageTitles = {
   "rental-objects": "Mietobjekte",
   renters: "Mieter",
   users: "Benutzer",
+  settings: "Einstellungen",
 };
 
 function Login({ onLogin }) {
@@ -95,6 +97,7 @@ function App() {
         <button className={`nav-link ${page === "rental-objects" ? "nav-active" : ""}`} onClick={() => setPage("rental-objects")}><Building2 size={18} /> Mietobjekte</button>
         <button className={`nav-link ${page === "renters" ? "nav-active" : ""}`} onClick={() => setPage("renters")}><Users size={18} /> Mieter</button>
         <button className={`nav-link ${page === "users" ? "nav-active" : ""}`} onClick={() => setPage("users")}><Users size={18} /> Benutzer</button>
+        <button className={`nav-link ${page === "settings" ? "nav-active" : ""}`} onClick={() => setPage("settings")}><Settings2 size={18} /> Einstellungen</button>
       </>}
       <div className="sidebar-bottom">
         <div className="help-card"><CircleHelp size={18} /><span>Ihre Daten werden regelmäßig von den konfigurierten Zählern abgefragt.</span></div>
@@ -111,7 +114,8 @@ function App() {
       <section className="page-content">
         {error && <div className="notice notice-error mb-5">{error}<button onClick={() => setError("")}><X size={15} /></button></div>}
         {page === "dashboard" && <Dashboard onError={setError} />}
-        {page === "invoices" && <InvoiceManagement user={user} onError={setError} />}
+        {page === "invoices" && <InvoiceManagement onError={setError} />}
+        {page === "settings" && user.role === "admin" && <SettingsManagement onError={setError} />}
         {page === "meters" && <MeterManagement onError={setError} />}
         {page === "rental-objects" && <RentalObjectManagement onError={setError} />}
         {page === "renters" && <RenterManagement onError={setError} />}
@@ -160,7 +164,7 @@ function SearchableRenterSelect({ items, value, onChange }) {
   function renderOption(item) {
     const active = filtered.indexOf(item) === activeIndex;
     return <button type="button" role="option" aria-selected={item.key === value} className={`searchable-option ${active ? "active" : ""}`} key={item.key} onClick={() => choose(item)}>
-      <span>{item.name}</span><small>{item.kind === "tenant" ? "Alter Mieterzugang" : item.is_former ? `Auszug: ${item.move_out_date || "nicht gesetzt"}` : `Einzug: ${item.move_in_date || "nicht gesetzt"}`}</small>
+      <span>{item.name}</span><small>{item.is_former ? `Auszug: ${item.move_out_date || "nicht gesetzt"}` : `Einzug: ${item.move_in_date || "nicht gesetzt"}`}</small>
     </button>;
   }
 
@@ -199,22 +203,20 @@ function Dashboard({ onError }) {
 
   const loadObjects = useCallback(async () => {
     try {
-      const [legacyTenants, rentalObjects, consumptionRenters] = await Promise.all([
-        api("/tenants"), api("/rental-objects"), api("/consumption/renters"),
+      const [rentalObjects, consumptionRenters] = await Promise.all([
+        api("/rental-objects"), api("/consumption/renters"),
       ]);
-      const objectItems = [
-        ...legacyTenants.map((item) => ({ ...item, key: `tenant:${item.id}`, kind: "tenant" })),
-        ...rentalObjects.map((item) => ({ ...item, key: `rental-object:${item.id}`, kind: "rental_object" })),
-      ];
-      const renterOptions = [
-        ...consumptionRenters.map((item) => ({ ...item, key: `renter:${item.id}`, kind: "renter" })),
-        ...legacyTenants.map((item) => ({ ...item, key: `tenant:${item.id}`, kind: "tenant", is_former: true })),
-      ];
+      const objectItems = rentalObjects.map((item) => ({
+        ...item, key: `rental-object:${item.id}`, kind: "rental_object",
+      }));
+      const renterOptions = consumptionRenters.map((item) => ({
+        ...item, key: `renter:${item.id}`, kind: "renter",
+      }));
       setAvailable(objectItems);
       setRenterItems(renterOptions);
       setSelectedRenterKey((current) => renterOptions.some((item) => item.key === current)
         ? current
-        : (renterOptions.find((item) => !item.is_former)?.key || renterOptions[0]?.key || ""));
+        : (renterOptions[0]?.key || ""));
       setSelectedObjectKey((current) => current === "all" || objectItems.some((item) => item.key === current) ? current : "all");
     } catch (reason) {
       onError(reason.message);
@@ -225,19 +227,14 @@ function Dashboard({ onError }) {
 
   useEffect(() => { loadObjects(); }, [loadObjects]);
   useEffect(() => {
-    const renter = renterItems.find((item) => item.key === selectedRenterKey);
-    setSelectedObjectKey(renter?.kind === "tenant" ? selectedRenterKey : "all");
+    setSelectedObjectKey("all");
     setMeterFilter("all");
   }, [selectedRenterKey]);
 
   const loadData = useCallback(async () => {
     let scope = null;
     if (selectedObject) {
-      scope = selectedObject.kind === "tenant"
-        ? { tenant_id: String(selectedObject.id) }
-        : { rental_object_id: String(selectedObject.id) };
-    } else if (selectedRenter?.kind === "tenant") {
-      scope = { tenant_id: String(selectedRenter.id) };
+      scope = { rental_object_id: String(selectedObject.id) };
     } else if (selectedRenter?.kind === "renter") {
       scope = { renter_id: String(selectedRenter.id) };
     }
@@ -330,18 +327,14 @@ function Dashboard({ onError }) {
 
   const newest = filteredReadings[0];
   const rentalObjects = available.filter((item) => item.kind === "rental_object");
-  const legacyTenants = available.filter((item) => item.kind === "tenant");
-  const visibleObjects = selectedRenter?.kind === "renter"
-    ? rentalObjects.filter((item) => String(item.renter_id) === String(selectedRenter.id))
-    : selectedRenter?.kind === "tenant"
-      ? legacyTenants.filter((item) => String(item.id) === String(selectedRenter.id))
-      : rentalObjects;
+  const visibleObjects = rentalObjects.filter((item) =>
+    !selectedRenter || !item.renter_id || String(item.renter_id) === String(selectedRenter.id)
+  );
   const selected = selectedObject || selectedRenter;
 
   function changeRenter(key) {
-    const renter = renterItems.find((item) => item.key === key);
     setSelectedRenterKey(key);
-    setSelectedObjectKey(renter?.kind === "tenant" ? key : "all");
+    setSelectedObjectKey("all");
     setMeterFilter("all");
   }
 
@@ -357,9 +350,7 @@ function Dashboard({ onError }) {
       <div className="dashboard-toolbar dashboard-filters">
         <SearchableRenterSelect items={renterItems} value={selectedRenterKey} onChange={changeRenter} />
         <label className="field-label compact-label">Mietobjekt<select value={selectedObjectKey} onChange={(event) => setSelectedObjectKey(event.target.value)}>
-          {selectedRenter?.kind === "tenant" ? <option value={selectedRenter.key}>{selectedRenter.name}</option> : <>
-            <option value="all">Alle Mietobjekte</option>{visibleObjects.map((item) => <option value={item.key} key={item.key}>{item.name}</option>)}
-          </>}
+          <option value="all">Alle Mietobjekte</option>{visibleObjects.map((item) => <option value={item.key} key={item.key}>{item.name}{!item.renter_id ? " (ohne Mieter)" : ""}</option>)}
         </select></label>
         <label className="field-label year-field">Jahr<input type="number" min={2000} max={2100} required value={year} onChange={(event) => setYear(event.target.value)} /></label>
         <label className="field-label">Zähler<select value={meterFilter} onChange={(event) => setMeterFilter(event.target.value)}><option value="all">Alle Zähler</option>{meters.map((meter) => <option value={meter.id} key={meter.id}>{meter.name} · Nr. {meter.meter_number || "—"}</option>)}</select></label>

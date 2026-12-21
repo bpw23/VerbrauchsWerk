@@ -268,3 +268,11 @@ td:first-child { align-items: center; color: #35465e; display: flex; gap: 8px; f
 .searchable-empty { color: #8995a6; font-size: 12px; padding: 14px 11px; }
 .invoice-settings { margin-bottom: 20px; }
 .invoice-layout { align-items: start; }
+.meter-filter-row { margin-bottom: 16px; max-width: 420px; }
+.manual-reading-editor { border-top: 1px solid #e5eaf0; margin-top: 18px; padding-top: 16px; }
+.manual-reading-editor .panel-heading { margin-bottom: 12px; }
+.meter-number-line { align-items: center; display: flex; flex-wrap: wrap; gap: 8px; }
+.meter-expired-badge { align-items: center; color: #b45309; display: inline-flex; font-weight: 700; gap: 4px; }
+.meter-expired-badge svg { flex: 0 0 auto; }
+.decommissioned-section { border-top: 1px solid #e5eaf0; margin-top: 20px; padding-top: 16px; }
+.meter-list-panel .row-actions { flex-wrap: wrap; justify-content: flex-end; }

@@ -198,7 +198,7 @@ export function RentalObjectManagement({ onError }) {
   const load = useCallback(async () => {
     try {
       const [objects, renterItems, meterItems] = await Promise.all([
-        api("/rental-objects"), api("/renters"), api("/meters"),
+        api("/rental-objects"), api("/renters"), api("/meters?include_decommissioned=true"),
       ]);
       setItems(objects);
       setRenters(renterItems);
@@ -223,7 +223,7 @@ export function RentalObjectManagement({ onError }) {
 
   function edit(item) {
     setEditingId(item.id);
-    setForm({ ...item, renter_id: String(item.renter_id), meter_ids: item.meter_ids || [] });
+    setForm({ ...item, renter_id: item.renter_id ? String(item.renter_id) : "", meter_ids: item.meter_ids || [] });
     setNotice("");
   }
 
@@ -237,7 +237,7 @@ export function RentalObjectManagement({ onError }) {
       street: form.street,
       level: form.level,
       floor: form.floor,
-      renter_id: Number(form.renter_id),
+      renter_id: form.renter_id ? Number(form.renter_id) : null,
       interval_minutes: Number(form.interval_minutes),
       meter_ids: form.meter_ids.map(Number),
     };
@@ -281,15 +281,15 @@ export function RentalObjectManagement({ onError }) {
     <div className="management-layout">
       <form className="panel management-form" onSubmit={submit}>
         <div className="panel-heading"><div><h2>{editingId ? "Mietobjekt bearbeiten" : "Neues Mietobjekt"}</h2>
-          <p>Der ausgewählte Mieter kann nur die Werte dieses Objekts sehen.</p></div><span className="panel-icon"><Plus size={18} /></span></div>
+          <p>Optional kann ein Mieter zugeordnet werden; dieser sieht nur die Werte dieses Objekts.</p></div><span className="panel-icon"><Plus size={18} /></span></div>
         <div className="form-grid">
           <label className="field-label form-span-2">Name<input required maxLength={160} value={form.name} onChange={(event) => update("name", event.target.value)} /></label>
           <label className="field-label">Ort<input maxLength={120} value={form.location} onChange={(event) => update("location", event.target.value)} /></label>
           <label className="field-label">Straße<input maxLength={255} value={form.street} onChange={(event) => update("street", event.target.value)} /></label>
           <label className="field-label">Flur<input maxLength={80} value={form.level} onChange={(event) => update("level", event.target.value)} /></label>
           <label className="field-label">Etage<input maxLength={80} value={form.floor} onChange={(event) => update("floor", event.target.value)} /></label>
-          <label className="field-label">Mieter<select required value={form.renter_id} onChange={(event) => update("renter_id", event.target.value)}>
-            <option value="">Mieter auswählen</option>
+          <label className="field-label">Mieter<select value={form.renter_id} onChange={(event) => update("renter_id", event.target.value)}>
+            <option value="">Keine Mieterzuordnung</option>
             {renters.map((renter) => <option value={renter.id} key={renter.id}>{renter.first_name} {renter.last_name} ({renter.username}){renter.is_former ? " · älterer Mieter" : ""}</option>)}
           </select></label>
           <label className="field-label">Intervall in Minuten<input required type="number" min={1} max={10080} value={form.interval_minutes} onChange={(event) => update("interval_minutes", event.target.value)} /></label>
@@ -299,16 +299,15 @@ export function RentalObjectManagement({ onError }) {
         </div>
         <div className="form-actions">
           {editingId && <button type="button" className="button button-secondary" onClick={reset}>Abbrechen</button>}
-          <button className="button button-primary" disabled={busy || !renters.length}>{busy ? "Wird gespeichert…" : editingId ? "Änderungen speichern" : "Mietobjekt anlegen"}</button>
+          <button className="button button-primary" disabled={busy}>{busy ? "Wird gespeichert…" : editingId ? "Änderungen speichern" : "Mietobjekt anlegen"}</button>
         </div>
-        {!renters.length && <p className="field-help mt-4">Legen Sie zuerst unter „Mieter“ einen Mieter mit Lesezugang an.</p>}
         <Notice text={notice} kind={noticeKind} />
       </form>
       <div className="panel management-list-panel">
         <div className="panel-heading"><div><h2>Vorhandene Mietobjekte</h2><p>Mieter und Zähler werden direkt dem Objekt zugeordnet.</p></div><span className="count-pill">{items.length}</span></div>
         {loading ? <div className="table-empty">Mietobjekte werden geladen…</div> : <div className="management-list">
           {items.map((item) => <div className="management-row" key={item.id}>
-            <div><strong>{item.name}</strong><span>{item.renter} · {[item.location, item.street].filter(Boolean).join(", ") || "Adresse nicht angegeben"}</span>
+            <div><strong>{item.name}</strong><span>{item.renter || "Kein Mieter zugeordnet"} · {[item.location, item.street].filter(Boolean).join(", ") || "Adresse nicht angegeben"}</span>
               <span>Flur: {item.level || "—"} · Etage: {item.floor || "—"}</span>
               <span>Zähler: {item.meter_ids?.map((id) => {
                 const meter = meters.find((entry) => entry.id === id);

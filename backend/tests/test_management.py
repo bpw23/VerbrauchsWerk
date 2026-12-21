@@ -317,6 +317,19 @@ def test_configuration_rejects_blank_meter_number():
         })
 
 
+def test_configuration_requires_meter_number():
+    with pytest.raises(ValueError):
+        ConfigurationInput.model_validate({
+            "tenants": [{
+                "name": "Mieter",
+                "sites": [{
+                    "name": "Messstelle",
+                    "devices": [{"name": "Zähler", "host": "host"}],
+                }],
+            }],
+        })
+
+
 def test_configuration_uses_profile_kind_for_device(db):
     renter = make_renter(db)
     db.add(MeterDefinition(
@@ -345,43 +358,6 @@ def test_configuration_uses_profile_kind_for_device(db):
     }))
 
     assert db.scalar(select(Device)).kind == "wasser"
-
-
-def test_configuration_without_meter_number_uses_placeholder(db):
-    renter = make_renter(db)
-    import_configuration(db, ConfigurationInput.model_validate({
-        "rental_objects": [{
-            "name": "Objekt",
-            "renter_id": renter.id,
-            "sites": [{
-                "name": "Messstelle",
-                "devices": [{"name": "Altgerät", "host": "host"}],
-            }],
-        }],
-    }))
-
-    device = db.scalar(select(Device))
-    assert device.meter_number == f"ALT-{device.id}"
-
-
-def test_configuration_without_meter_number_preserves_existing_value(db):
-    renter = make_renter(db)
-    import_configuration(db, ConfigurationInput.model_validate({
-        "rental_objects": [{
-            "name": "Objekt",
-            "renter_id": renter.id,
-            "sites": [{
-                "name": "Messstelle",
-                "devices": [{"name": "Zähler", "host": "host", "meter_number": "REAL-1"}],
-            }],
-        }],
-    }))
-    config = _configuration(db)
-    del config["rental_objects"][0]["sites"][0]["devices"][0]["meter_number"]
-
-    import_configuration(db, ConfigurationInput.model_validate(config))
-
-    assert db.scalar(select(Device)).meter_number == "REAL-1"
 
 
 def test_renter_move_dates_are_saved_and_preserved(db):

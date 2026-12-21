@@ -42,9 +42,9 @@ def _read_point(client: ModbusTcpClient, device: Device, point: MeasurementPoint
 
 def _poll_devices(db: Session, devices: list[Device], collected_at) -> None:
     for device in devices:
-        if not device.enabled:
+        if not device.enabled or device.decommissioned_at is not None or not device.host:
             continue
-        points = [point for point in device.points if point.enabled]
+        points = [point for point in device.points if point.enabled and point.register]
         if not points:
             continue
         try:

@@ -1,13 +1,33 @@
 import { useCallback, useEffect, useState } from "react";
-import { ChevronDown, Copy, Pencil, Plus, RefreshCw, Trash2 } from "lucide-react";
-import { api } from "./api.js";
+import {
+  Archive, ArchiveRestore, CalendarClock, ChevronDown, CircleAlert, ClipboardPlus,
+  Copy, Pencil, Plus, RefreshCw, Trash2,
+} from "lucide-react";
+import { api, dateTime } from "./api.js";
 import { Notice, PageHeading } from "./Management.jsx";
 import { MeterKindIcon, meterKinds } from "./MeterKind.jsx";
 
 const dataTypes = ["uint16", "int16", "uint32", "int32", "uint64", "int64", "float32", "float64"];
 
+function replacementDate(installationDate, calibrationYears) {
+  if (!installationDate || !calibrationYears) return "";
+  const [year, month, day] = installationDate.split("-").map(Number);
+  const targetYear = year + Number(calibrationYears);
+  const lastDay = new Date(Date.UTC(targetYear, month, 0)).getUTCDate();
+  const targetDay = Math.min(day, lastDay);
+  return `${targetYear}-${String(month).padStart(2, "0")}-${String(targetDay).padStart(2, "0")}`;
+}
+
+function localDateTimeInputValue() {
+  const now = new Date();
+  return new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+}
+
 function copyPoints(points = []) {
-  return points.map((point) => ({ ...point, register: { ...point.register } }));
+  return points.map((point) => ({
+    ...point,
+    register: point.register ? { ...point.register } : null,
+  }));
 }
 
 function pointsWithoutIds(points = []) {
@@ -41,6 +61,8 @@ function emptyMeter() {
     name: "",
     meter_number: "",
     kind: "strom",
+    installation_date: "",
+    calibration_years: 5,
     host: "",
     port: 502,
     unit_id: 1,
@@ -114,7 +136,7 @@ function PointEditor({ points, onChange }) {
 
   return <div className="point-editor">
     <div className="panel-heading point-editor-heading"><div><h3>Messpunkte</h3>
-      <p>Register und Skalierung je Messwert konfigurieren.</p></div>
+      <p>Register optional; manuelle Messpunkte ohne Modbus konfigurieren.</p></div>
       <div className="point-editor-actions"><span className="count-pill">{points.length}</span>
         <button type="button" className="button button-secondary" aria-expanded={sectionOpen} onClick={() => setSectionOpen((current) => !current)}>
           {sectionOpen ? "Einklappen" : "Aufklappen"}<ChevronDown size={15} className={sectionOpen ? "rotate-180" : ""} />
@@ -134,21 +156,24 @@ function PointEditor({ points, onChange }) {
           {isOpen && <div className="form-grid">
             <label className="field-label">Name<input required maxLength={160} value={point.name} onChange={(event) => updatePoint(index, "name", event.target.value)} /></label>
             <label className="field-label">Einheit<input maxLength={32} value={point.unit} onChange={(event) => updatePoint(index, "unit", event.target.value)} /></label>
-            <label className="field-label">Registeradresse<input required type="number" min={0} max={65535} value={point.register.address} onChange={(event) => updateRegister(index, "address", Number(event.target.value))} /></label>
-            <label className="field-label">Funktion<select value={point.register.function} onChange={(event) => updateRegister(index, "function", event.target.value)}>
-              <option value="input">Input Register (FC04)</option><option value="holding">Holding Register (FC03)</option>
-            </select></label>
-            <label className="field-label">Datentyp<select value={point.register.data_type} onChange={(event) => updateRegister(index, "data_type", event.target.value)}>
-              {dataTypes.map((type) => <option value={type} key={type}>{type}</option>)}
-            </select></label>
-            <label className="field-label">Byte-Reihenfolge<select value={point.register.endian} onChange={(event) => updateRegister(index, "endian", event.target.value)}>
-              <option value="big">Big Endian</option><option value="little">Little Endian</option>
-            </select></label>
-            <label className="field-label">Wortreihenfolge<select value={point.register.word_order} onChange={(event) => updateRegister(index, "word_order", event.target.value)}>
-              <option value="big">High word first</option><option value="little">Low word first</option>
-            </select></label>
-            <label className="field-label">Skalierung<input required type="number" step="any" value={point.register.scale} onChange={(event) => updateRegister(index, "scale", Number(event.target.value))} /></label>
-            <label className="field-label">Offset<input required type="number" step="any" value={point.register.offset} onChange={(event) => updateRegister(index, "offset", Number(event.target.value))} /></label>
+            <label className="checkbox-field form-span-2"><input type="checkbox" checked={!point.register} onChange={(event) => updatePoint(index, "register", event.target.checked ? null : emptyPoint().register)} /> Manueller Messpunkt ohne Modbus</label>
+            {point.register ? <>
+              <label className="field-label">Registeradresse<input required type="number" min={0} max={65535} value={point.register.address} onChange={(event) => updateRegister(index, "address", Number(event.target.value))} /></label>
+              <label className="field-label">Funktion<select value={point.register.function} onChange={(event) => updateRegister(index, "function", event.target.value)}>
+                <option value="input">Input Register (FC04)</option><option value="holding">Holding Register (FC03)</option>
+              </select></label>
+              <label className="field-label">Datentyp<select value={point.register.data_type} onChange={(event) => updateRegister(index, "data_type", event.target.value)}>
+                {dataTypes.map((type) => <option value={type} key={type}>{type}</option>)}
+              </select></label>
+              <label className="field-label">Byte-Reihenfolge<select value={point.register.endian} onChange={(event) => updateRegister(index, "endian", event.target.value)}>
+                <option value="big">Big Endian</option><option value="little">Little Endian</option>
+              </select></label>
+              <label className="field-label">Wortreihenfolge<select value={point.register.word_order} onChange={(event) => updateRegister(index, "word_order", event.target.value)}>
+                <option value="big">High word first</option><option value="little">Low word first</option>
+              </select></label>
+              <label className="field-label">Skalierung<input required type="number" step="any" value={point.register.scale} onChange={(event) => updateRegister(index, "scale", Number(event.target.value))} /></label>
+              <label className="field-label">Offset<input required type="number" step="any" value={point.register.offset} onChange={(event) => updateRegister(index, "offset", Number(event.target.value))} /></label>
+            </> : <p className="field-help form-span-2">Für diesen Punkt werden nur Name, Einheit und der manuell erfasste Messwert benötigt.</p>}
             <label className="field-label form-span-2">Kommentar<input maxLength={1000} value={point.comment || ""} onChange={(event) => updatePoint(index, "comment", event.target.value)} /></label>
             <label className="checkbox-field form-span-2"><input type="checkbox" checked={point.enabled} onChange={(event) => updatePoint(index, "enabled", event.target.checked)} /> Messpunkt aktiv</label>
           </div>}
@@ -281,12 +306,138 @@ function ProfileManager({ onError }) {
   </div>;
 }
 
+function ManualReadingEditor({ meter }) {
+  const points = (meter.points || []).filter((point) => point.id);
+  const [pointId, setPointId] = useState("");
+  const [timestamp, setTimestamp] = useState(localDateTimeInputValue);
+  const [value, setValue] = useState("");
+  const [comment, setComment] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState("");
+  const [noticeKind, setNoticeKind] = useState("error");
+  const selectedPoint = points.find((point) => String(point.id) === String(pointId));
+
+  useEffect(() => {
+    setPointId("");
+    setTimestamp(localDateTimeInputValue());
+    setValue("");
+    setComment("");
+    setNotice("");
+  }, [meter.id]);
+
+  async function save() {
+    if (!pointId || !timestamp || value === "") {
+      setNoticeKind("error");
+      setNotice("Messpunkt, Datum und Messwert sind erforderlich.");
+      return;
+    }
+    const date = new Date(timestamp);
+    const numericValue = Number(value);
+    if (Number.isNaN(date.getTime()) || !Number.isFinite(numericValue)) {
+      setNoticeKind("error");
+      setNotice("Bitte einen gültigen Zeitpunkt und Messwert eingeben.");
+      return;
+    }
+    setBusy(true);
+    setNotice("");
+    try {
+      await api(`/meters/${meter.id}/readings`, {
+        method: "POST",
+        body: JSON.stringify({
+          point_id: Number(pointId),
+          timestamp: date.toISOString(),
+          value: numericValue,
+          comment,
+        }),
+      });
+      setNoticeKind("success");
+      setNotice("Manueller Messwert wurde gespeichert.");
+      setValue("");
+      setComment("");
+      setTimestamp(localDateTimeInputValue());
+    } catch (reason) {
+      setNoticeKind("error");
+      setNotice(reason.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return <div className="manual-reading-editor">
+    <div className="panel-heading"><div><h3>Manuelle Messwerterfassung</h3>
+      <p>Für Zähler ohne digitale Auslese Datum, Uhrzeit und Zählerstand eintragen.</p></div><ClipboardPlus size={18} /></div>
+    {points.length ? <div className="form-grid">
+      <label className="field-label">Messpunkt<select required value={pointId} onChange={(event) => setPointId(event.target.value)}>
+        <option value="">Messpunkt auswählen</option>{points.map((point) => <option value={point.id} key={point.id}>{point.name}{point.unit ? ` (${point.unit})` : ""}</option>)}
+      </select></label>
+      <label className="field-label">Datum und Uhrzeit<input required type="datetime-local" value={timestamp} onChange={(event) => setTimestamp(event.target.value)} /></label>
+      <label className="field-label">Messwert<input required type="number" step="any" value={value} onChange={(event) => setValue(event.target.value)} /></label>
+      <label className="field-label">Einheit<input readOnly value={selectedPoint?.unit || ""} placeholder="Aus Messpunkt" /></label>
+      <label className="field-label form-span-2">Kommentar<input maxLength={1000} value={comment} onChange={(event) => setComment(event.target.value)} /></label>
+    </div> : <p className="field-help">Speichere den Zähler zuerst mit mindestens einem Messpunkt.</p>}
+    <div className="form-actions"><button type="button" className="button button-secondary" disabled={busy || !points.length} onClick={save}><ClipboardPlus size={15} />{busy ? "Wird gespeichert…" : "Messwert speichern"}</button></div>
+    <Notice text={notice} kind={noticeKind} />
+  </div>;
+}
+
+function MeterFilter({ meters, value, onChange }) {
+  const options = [
+    { key: "all", label: "Alle aktiven Zähler" },
+    ...meters.map((item) => ({ key: String(item.id), label: `${item.meter_number} · ${item.name}` })),
+  ];
+  const selected = options.find((option) => option.key === value) || options[0];
+  const [query, setQuery] = useState(selected.label);
+  const [open, setOpen] = useState(false);
+  const [activeIndex, setActiveIndex] = useState(0);
+
+  useEffect(() => { setQuery(selected.label); }, [selected.label]);
+
+  const normalizedQuery = query.trim().toLocaleLowerCase("de");
+  const filtered = options.filter((option) => option.label.toLocaleLowerCase("de").includes(normalizedQuery));
+
+  function choose(option) {
+    onChange(option.key);
+    setQuery(option.label);
+    setOpen(false);
+  }
+
+  function handleKeyDown(event) {
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault();
+      setOpen(true);
+      setActiveIndex((current) => Math.max(0, Math.min(filtered.length - 1, current + (event.key === "ArrowDown" ? 1 : -1))));
+    } else if (event.key === "Enter" && open && filtered[activeIndex]) {
+      event.preventDefault();
+      choose(filtered[activeIndex]);
+    } else if (event.key === "Escape") {
+      setOpen(false);
+      setQuery(selected.label);
+    }
+  }
+
+  return <div className="field-label compact-label searchable-select meter-filter">
+    <span>Zähler filtern</span>
+    <input aria-label="Zählernummer suchen" role="combobox" aria-autocomplete="list" aria-expanded={open} placeholder="Zählernummer suchen…" value={query}
+      onFocus={() => { setOpen(true); setQuery(""); setActiveIndex(0); }}
+      onChange={(event) => { setQuery(event.target.value); setOpen(true); setActiveIndex(0); }}
+      onBlur={() => { setOpen(false); setQuery(selected.label); }}
+      onKeyDown={handleKeyDown} />
+    <button type="button" className="searchable-select-toggle" tabIndex={-1} aria-label="Zählerfilter öffnen" onMouseDown={(event) => event.preventDefault()} onClick={() => { setQuery(""); setOpen((current) => !current); setActiveIndex(0); }}><ChevronDown size={16} /></button>
+    {open && <div className="searchable-dropdown" role="listbox" onMouseDown={(event) => event.preventDefault()}>
+      {filtered.map((option, index) => <button type="button" role="option" aria-selected={option.key === value} className={`searchable-option ${index === activeIndex ? "active" : ""}`} key={option.key} onClick={() => choose(option)}>{option.label}</button>)}
+      {!filtered.length && <div className="searchable-empty">Kein Zähler gefunden.</div>}
+    </div>}
+  </div>;
+}
+
 function MeterManager({ onError }) {
   const [meters, setMeters] = useState([]);
   const [objects, setObjects] = useState([]);
   const [profiles, setProfiles] = useState([]);
   const [form, setForm] = useState(emptyMeter);
   const [editingId, setEditingId] = useState(null);
+  const [meterFilter, setMeterFilter] = useState("all");
+  const [statusBusyId, setStatusBusyId] = useState(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
@@ -295,7 +446,7 @@ function MeterManager({ onError }) {
   const load = useCallback(async () => {
     try {
       const [meterItems, objectItems, profileResult] = await Promise.all([
-        api("/meters"), api("/rental-objects"), api("/meter-definitions"),
+        api("/meters?include_decommissioned=true"), api("/rental-objects"), api("/meter-definitions"),
       ]);
       setMeters(meterItems);
       setObjects(objectItems);
@@ -308,6 +459,12 @@ function MeterManager({ onError }) {
   }, [onError]);
 
   useEffect(() => { load(); }, [load]);
+
+  const activeMeters = meters.filter((item) => !item.is_decommissioned);
+  const decommissionedMeters = meters.filter((item) => item.is_decommissioned);
+  const visibleMeters = meterFilter === "all"
+    ? activeMeters
+    : activeMeters.filter((item) => String(item.id) === meterFilter);
 
   function update(field, value) {
     setForm((current) => ({ ...current, [field]: value }));
@@ -329,6 +486,9 @@ function MeterManager({ onError }) {
       ...item,
       meter_number: item.meter_number || "",
       kind: item.meter_definition ? kindForProfile(item.meter_definition, item.kind) : item.kind || "strom",
+      installation_date: item.installation_date || "",
+      calibration_years: item.calibration_years || 5,
+      host: item.host || "",
       rental_object_id: item.rental_object_id ? String(item.rental_object_id) : "",
       meter_definition: item.meter_definition || "",
       points: copyPoints(item.points),
@@ -343,7 +503,9 @@ function MeterManager({ onError }) {
       name: `${item.name} (Kopie)`,
       meter_number: "",
       kind: item.meter_definition ? kindForProfile(item.meter_definition, item.kind) : item.kind || "strom",
-      host: item.host,
+      installation_date: "",
+      calibration_years: item.calibration_years || 5,
+      host: item.host || "",
       port: item.port,
       unit_id: item.unit_id,
       meter_definition: item.meter_definition || "",
@@ -378,7 +540,9 @@ function MeterManager({ onError }) {
       name: form.name,
       meter_number: form.meter_number.trim(),
       kind: form.kind,
-      host: form.host,
+      installation_date: form.installation_date || null,
+      calibration_years: form.calibration_years ? Number(form.calibration_years) : null,
+      host: form.host.trim(),
       port: Number(form.port),
       unit_id: Number(form.unit_id),
       meter_definition: form.meter_definition || null,
@@ -424,6 +588,26 @@ function MeterManager({ onError }) {
     }
   }
 
+  async function setDecommissioned(item, decommissioned) {
+    setStatusBusyId(item.id);
+    setNotice("");
+    try {
+      await api(`/meters/${item.id}/status`, {
+        method: "PATCH",
+        body: JSON.stringify({ decommissioned }),
+      });
+      setNoticeKind("success");
+      setNotice(decommissioned ? "Zähler wurde als ausgebaut markiert und bleibt erhalten." : "Zähler wurde wieder aktiviert.");
+      if (meterFilter === String(item.id)) setMeterFilter("all");
+      await load();
+    } catch (reason) {
+      setNoticeKind("error");
+      setNotice(reason.message);
+    } finally {
+      setStatusBusyId(null);
+    }
+  }
+
   return <div className="management-layout">
     <form className="panel management-form" onSubmit={submit}>
       <div className="panel-heading"><div><h2>{editingId ? "Zähler bearbeiten" : "Neuen Zähler anlegen"}</h2>
@@ -431,6 +615,11 @@ function MeterManager({ onError }) {
       <div className="form-grid">
         <label className="field-label">Name<input required maxLength={160} value={form.name} onChange={(event) => update("name", event.target.value)} /></label>
         <label className="field-label">Zählernummer<input required maxLength={100} value={form.meter_number} onChange={(event) => update("meter_number", event.target.value)} /></label>
+        <label className="field-label">Installationsdatum<input required type="date" value={form.installation_date || ""} onChange={(event) => update("installation_date", event.target.value)} /></label>
+        <label className="field-label">Geeicht für<select required value={form.calibration_years} onChange={(event) => update("calibration_years", Number(event.target.value))}>
+          {[1, 2, 3, 4, 5, 6].map((years) => <option value={years} key={years}>{years} {years === 1 ? "Jahr" : "Jahre"}</option>)}
+        </select></label>
+        <label className="field-label">Tauschdatum<input readOnly value={replacementDate(form.installation_date, form.calibration_years)} placeholder="Aus Installation und Eichfrist" /></label>
         <label className="field-label"><span className="meter-kind-label"><MeterKindIcon kind={form.kind} />Zählerart</span><select required disabled={Boolean(form.meter_definition)} value={form.kind} onChange={(event) => update("kind", event.target.value)}>
           {meterKinds.map((kind) => <option value={kind.value} key={kind.value}>{kind.label}</option>)}
         </select>{form.meter_definition && <span className="field-help">Wird vom ausgewählten Zählerprofil übernommen.</span>}</label>
@@ -440,13 +629,14 @@ function MeterManager({ onError }) {
         <label className="field-label">Zählerprofil<select value={form.meter_definition} onChange={(event) => selectProfile(event.target.value)}>
           <option value="">Ohne Profil</option>{profiles.map((item) => <option value={item.key} key={item.key}>{item.name}</option>)}
         </select></label>
-        <label className="field-label">Host / IP<input required maxLength={255} value={form.host} onChange={(event) => update("host", event.target.value)} /></label>
+        <label className="field-label">Host / IP<input maxLength={255} value={form.host || ""} onChange={(event) => update("host", event.target.value)} placeholder="Für reine manuelle Zähler leer lassen" /></label>
         <label className="field-label">Port<input required type="number" min={1} max={65535} value={form.port} onChange={(event) => update("port", event.target.value)} /></label>
         <label className="field-label">Unit-ID<input required type="number" min={0} max={255} value={form.unit_id} onChange={(event) => update("unit_id", event.target.value)} /></label>
         <label className="field-label form-span-2">Kommentar<textarea value={form.comment || ""} onChange={(event) => update("comment", event.target.value)} /></label>
         <label className="checkbox-field form-span-2"><input type="checkbox" checked={form.enabled} onChange={(event) => update("enabled", event.target.checked)} /> Zähler aktiv</label>
       </div>
       <PointEditor points={form.points} onChange={(points) => update("points", points)} />
+      {editingId && <ManualReadingEditor meter={form} />}
       <p className="field-help">Entfernte Messpunkte werden beim Speichern gelöscht. Bestehende Messwerte eines entfernten Punktes werden ebenfalls entfernt.</p>
       <div className="form-actions">
         {editingId && <button type="button" className="button button-secondary" onClick={reset}>Abbrechen</button>}
@@ -454,18 +644,43 @@ function MeterManager({ onError }) {
       </div>
       <Notice text={notice} kind={noticeKind} />
     </form>
-    <div className="panel management-list-panel">
-      <div className="panel-heading"><div><h2>Vorhandene Zähler</h2><p>Zuordnung und Modbus-Verbindung der einzelnen Geräte.</p></div><span className="count-pill">{meters.length}</span></div>
+    <div className="panel management-list-panel meter-list-panel">
+      <div className="meter-filter-row"><MeterFilter meters={activeMeters} value={meterFilter} onChange={setMeterFilter} /></div>
+      <div className="panel-heading"><div><h2>Vorhandene Zähler</h2><p>Aktive Zähler, Eichfristen und manuelle Messwerterfassung.</p></div><span className="count-pill">{visibleMeters.length}</span></div>
       {loading ? <div className="table-empty">Zähler werden geladen…</div> : <div className="management-list">
-        {meters.map((item) => <div className="management-row" key={item.id}>
-          <div><strong className="meter-kind-label"><MeterKindIcon kind={item.kind} />{item.name}</strong><span>{item.rental_object || "Nicht zugeordnet"} · {item.host}:{item.port} / Unit {item.unit_id}</span>
-            <span>Nr. {item.meter_number || "—"} · {item.kind || "strom"} · {item.meter_definition || "Ohne Profil"} · {item.enabled ? "Aktiv" : "Deaktiviert"}</span></div>
-          <div className="row-actions"><button type="button" className="icon-button" aria-label="Zähler kopieren" title="Kopieren" onClick={() => copyMeter(item)}><Copy size={16} /></button>
+        {visibleMeters.map((item) => <div className="management-row" key={item.id}>
+          <div><strong className="meter-kind-label"><MeterKindIcon kind={item.kind} />{item.name}</strong>
+            <span>{item.rental_object || "Nicht zugeordnet"} · {item.host ? `${item.host}:${item.port}` : "Manuelle Erfassung"} / Unit {item.unit_id}</span>
+            <span className="meter-number-line">Nr. {item.meter_number || "—"}
+              {item.is_expired && <span className="meter-expired-badge"><CircleAlert size={15} /><CalendarClock size={15} /> Tauschdatum erreicht</span>}
+            </span>
+            <span>Installiert: {item.installation_date || "—"} · Geeicht für {item.calibration_years || "—"} Jahre · Tauschdatum: {item.replacement_date || "—"}</span></div>
+          <div className="row-actions">
+            <button type="button" className="icon-button" aria-label="Manuellen Messwert erfassen" title="Messwert erfassen" onClick={() => edit(item)}><ClipboardPlus size={16} /></button>
+            <button type="button" className="icon-button" aria-label="Zähler als ausgebaut markieren" title="Als ausgebaut markieren" disabled={statusBusyId === item.id} onClick={() => setDecommissioned(item, true)}><Archive size={16} /></button>
+            <button type="button" className="icon-button" aria-label="Zähler kopieren" title="Kopieren" onClick={() => copyMeter(item)}><Copy size={16} /></button>
             <button type="button" className="icon-button" aria-label="Zähler bearbeiten" title="Bearbeiten" onClick={() => edit(item)}><Pencil size={16} /></button>
-            <button type="button" className="icon-button danger-button" aria-label="Zähler löschen" title="Löschen" onClick={() => remove(item)}><Trash2 size={16} /></button></div>
+            <button type="button" className="icon-button danger-button" aria-label="Zähler löschen" title="Löschen" onClick={() => remove(item)}><Trash2 size={16} /></button>
+          </div>
         </div>)}
-        {!meters.length && <div className="table-empty">Noch keine Zähler angelegt.</div>}
+        {!visibleMeters.length && <div className="table-empty">{activeMeters.length ? "Kein Zähler entspricht dem Filter." : "Noch keine aktiven Zähler angelegt."}</div>}
       </div>}
+      <div className="decommissioned-section">
+        <div className="panel-heading"><div><h2>Ausgemusterte Zähler</h2><p>Ausgebaute Zähler und ihre Messwerte bleiben erhalten.</p></div><span className="count-pill">{decommissionedMeters.length}</span></div>
+        <div className="management-list">
+          {decommissionedMeters.map((item) => <div className="management-row" key={item.id}>
+            <div><strong className="meter-kind-label"><MeterKindIcon kind={item.kind} />{item.name}</strong>
+              <span>Nr. {item.meter_number || "—"} · Ausgebaut: {item.decommissioned_at ? dateTime(item.decommissioned_at) : "—"}</span>
+              <span>Installation: {item.installation_date || "—"} · Tauschdatum: {item.replacement_date || "—"}</span></div>
+            <div className="row-actions">
+              <button type="button" className="icon-button" aria-label="Zähler wieder aktivieren" title="Wieder aktivieren" disabled={statusBusyId === item.id} onClick={() => setDecommissioned(item, false)}><ArchiveRestore size={16} /></button>
+              <button type="button" className="icon-button" aria-label="Ausgemusterten Zähler bearbeiten" title="Bearbeiten" onClick={() => edit(item)}><Pencil size={16} /></button>
+              <button type="button" className="icon-button danger-button" aria-label="Ausgemusterten Zähler löschen" title="Löschen" onClick={() => remove(item)}><Trash2 size={16} /></button>
+            </div>
+          </div>)}
+          {!decommissionedMeters.length && <div className="table-empty">Keine ausgemusterten Zähler.</div>}
+        </div>
+      </div>
     </div>
   </div>;
 }

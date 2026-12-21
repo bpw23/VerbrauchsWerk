@@ -2,20 +2,21 @@ import asyncio
 import json
 import logging
 import os
+from calendar import monthrange
 from contextlib import asynccontextmanager, contextmanager
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Response
 from fastapi.middleware.cors import CORSMiddleware
-from sqlalchemy import and_, or_, select
+from sqlalchemy import false, or_, select
 from sqlalchemy.orm import Session, joinedload
 
 from .auth import create_access_token, get_current_user, get_db, hash_password, require_admin, verify_password
 from .database import SessionLocal, initialize_database
 from .models import (
     AppMetadata, Device, Invoice, InvoiceSettings, MeterDefinition, MeasurementPoint,
-    Reading, RentalObject, Renter, Site, Tenant, User,
+    Reading, RentalObject, Renter, Site, Tenant, User, utc_now,
 )
 from .modbus import poll_rental_object, poll_tenant
 from .invoicing import MONTH_NAMES, build_invoice_pdf
@@ -24,9 +25,11 @@ from .schemas import (
     InvoiceGenerateInput,
     InvoiceSettingsInput,
     LoginInput,
+    ManualReadingInput,
     MeterDefinitionCollection,
     MeterInput,
     MeterDefinitionInput,
+    MeterStatusInput,
     PointInput,
     RentalObjectCreateInput,
     RenterCreateInput,
@@ -46,19 +49,9 @@ def _utc(value: datetime) -> datetime:
 
 
 def _rental_object_scope(user: User):
-    if user.renter_id is not None:
-        return RentalObject.renter_id == user.renter_id
-    # Bestehende primäre Mieterzugänge ohne neue Zuordnungs-Spalte.
-    return Renter.user_id == user.id
-
-
-def _legacy_tenant_scope(user: User):
-    if user.renter_id is not None:
-        return Tenant.user_id == user.id
-    return and_(
-        Tenant.user_id == user.id,
-        select(Renter.id).where(Renter.user_id == user.id).exists(),
-    )
+    if user.renter_id is None:
+        return false()
+    return RentalObject.renter_id == user.renter_id
 
 
 def _configuration(db: Session) -> dict:
@@ -89,6 +82,8 @@ def _configuration(db: Session) -> dict:
                     "name": device.name,
                     "meter_number": device.meter_number,
                     "kind": device.kind,
+                    "installation_date": _date_payload(device.installation_date),
+                    "calibration_years": device.calibration_years,
                     "host": device.host,
                     "port": device.port,
                     "unit_id": device.unit_id,
@@ -134,6 +129,8 @@ def _configuration(db: Session) -> dict:
                     "name": device.name,
                     "meter_number": device.meter_number,
                     "kind": device.kind,
+                    "installation_date": _date_payload(device.installation_date),
+                    "calibration_years": device.calibration_years,
                     "host": device.host,
                     "port": device.port,
                     "unit_id": device.unit_id,
@@ -171,7 +168,6 @@ def _upsert(
     parent_id: int | None = None,
     scope: dict | None = None,
     allow_parent_move: bool = False,
-    preserve_missing: set[str] | None = None,
 ):
     scope = scope or {}
     instance = db.get(model, item.id) if item.id is not None else None
@@ -198,9 +194,6 @@ def _upsert(
         "id", "sites", "devices", "points", "register", "meter_definition", "renter_id",
         "rental_object_id",
     })
-    for field in preserve_missing or set():
-        if field not in item.model_fields_set:
-            values.pop(field, None)
     for key, value in values.items():
         if key == "user":
             continue
@@ -208,12 +201,8 @@ def _upsert(
     if parent_field:
         setattr(instance, parent_field, parent_id)
     if hasattr(item, "register"):
-        instance.register = item.register.model_dump()
+        instance.register = item.register.model_dump() if item.register is not None else None
     return instance
-
-
-def _ensure_meter_number(device: Device) -> None:
-    device.meter_number = (device.meter_number or "").strip() or f"ALT-{device.id}"
 
 
 def _profile_points(db: Session, key: str | None) -> list[PointInput]:
@@ -258,18 +247,15 @@ def import_configuration(db: Session, config: ConfigurationInput) -> None:
             for device_data in site_data.devices:
                 device = _upsert(
                     db, Device, device_data, "site_id", site.id,
-                    preserve_missing={"meter_number"},
                 )
                 _set_meter_definition(db, device, device_data.meter_definition)
-                db.flush()
-                _ensure_meter_number(device)
                 db.flush()
                 point_data_list = device_data.points or _profile_points(db, device_data.meter_definition)
                 for point_data in point_data_list:
                     _upsert(db, MeasurementPoint, point_data, "device_id", device.id)
     internal_tenant = None
     for object_data in config.rental_objects:
-        if db.get(Renter, object_data.renter_id) is None:
+        if object_data.renter_id is not None and db.get(Renter, object_data.renter_id) is None:
             raise HTTPException(status_code=400, detail=f"Mieter-ID {object_data.renter_id} existiert nicht")
         rental_object = _upsert(db, RentalObject, object_data, scope={"renter_id": object_data.renter_id})
         rental_object.renter_id = object_data.renter_id
@@ -288,11 +274,8 @@ def import_configuration(db: Session, config: ConfigurationInput) -> None:
                 for device_data in site_data.devices:
                     device = _upsert(
                         db, Device, device_data, "site_id", site.id,
-                        preserve_missing={"meter_number"},
-                    )
+                        )
                     _set_meter_definition(db, device, device_data.meter_definition)
-                    db.flush()
-                    _ensure_meter_number(device)
                     db.flush()
                     point_data_list = device_data.points or _profile_points(db, device_data.meter_definition)
                     for point_data in point_data_list:
@@ -397,13 +380,28 @@ def _sync_meter_points(db: Session, device: Device, point_inputs: list[PointInpu
     db.flush()
 
 
+def _replacement_date(item: Device) -> date | None:
+    if item.installation_date is None or item.calibration_years is None:
+        return None
+    year = item.installation_date.year + item.calibration_years
+    day = min(item.installation_date.day, monthrange(year, item.installation_date.month)[1])
+    return date(year, item.installation_date.month, day)
+
+
 def _meter_payload(item: Device) -> dict:
     site = item.site
+    replacement_date = _replacement_date(item)
     return {
         "id": item.id,
         "name": item.name,
         "meter_number": item.meter_number,
         "kind": item.kind,
+        "installation_date": _date_payload(item.installation_date),
+        "calibration_years": item.calibration_years,
+        "replacement_date": _date_payload(replacement_date),
+        "is_expired": replacement_date is not None and replacement_date <= date.today(),
+        "decommissioned_at": _utc(item.decommissioned_at).isoformat() if item.decommissioned_at else None,
+        "is_decommissioned": item.decommissioned_at is not None,
         "host": item.host,
         "port": item.port,
         "unit_id": item.unit_id,
@@ -537,10 +535,8 @@ def me(user: User = Depends(get_current_user)):
 
 
 @app.get("/api/tenants")
-def list_tenants(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+def list_tenants(_admin: User = Depends(require_admin), db: Session = Depends(get_db)):
     query = select(Tenant).order_by(Tenant.name)
-    if user.role != "admin":
-        query = query.where(_legacy_tenant_scope(user))
     return [
         {"id": t.id, "name": t.name, "interval_minutes": t.interval_minutes, "kind": "tenant"}
         for t in db.scalars(query)
@@ -552,7 +548,7 @@ def list_tenants(user: User = Depends(get_current_user), db: Session = Depends(g
 def list_rental_objects(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     query = (
         select(RentalObject)
-        .join(Renter)
+        .outerjoin(Renter)
         .options(joinedload(RentalObject.renter))
         .order_by(RentalObject.name)
     )
@@ -567,7 +563,7 @@ def create_rental_object(
     _admin: User = Depends(require_admin),
     db: Session = Depends(get_db),
 ):
-    if db.get(Renter, data.renter_id) is None:
+    if data.renter_id is not None and db.get(Renter, data.renter_id) is None:
         raise HTTPException(status_code=404, detail="Mieter nicht gefunden")
     _ensure_internal_tenant(db)
     item = RentalObject(**data.model_dump(exclude={"meter_ids"}))
@@ -590,7 +586,7 @@ def update_rental_object(
     item = db.get(RentalObject, rental_object_id)
     if item is None:
         raise HTTPException(status_code=404, detail="Mietobjekt nicht gefunden")
-    if db.get(Renter, data.renter_id) is None:
+    if data.renter_id is not None and db.get(Renter, data.renter_id) is None:
         raise HTTPException(status_code=404, detail="Mieter nicht gefunden")
     for key, value in data.model_dump(exclude={"meter_ids"}).items():
         setattr(item, key, value)
@@ -625,7 +621,7 @@ def _rental_object_payload(item: RentalObject) -> dict:
         "floor": item.floor,
         "level": item.level,
         "renter_id": item.renter_id,
-        "renter": f"{item.renter.first_name} {item.renter.last_name}",
+        "renter": f"{item.renter.first_name} {item.renter.last_name}" if item.renter else None,
         "interval_minutes": item.interval_minutes,
         "meter_ids": [device.id for site in item.sites for device in site.devices],
     }
@@ -671,10 +667,10 @@ def list_consumption_renters(
 ):
     query = select(Renter).options(joinedload(Renter.rental_objects))
     if user.role != "admin":
-        conditions = [Renter.user_id == user.id]
-        if user.renter_id is not None:
-            conditions.append(Renter.id == user.renter_id)
-        query = query.where(or_(*conditions))
+        if user.renter_id is None:
+            query = query.where(false())
+        else:
+            query = query.where(Renter.id == user.renter_id)
     return [{
         "id": item.id,
         "name": f"{item.first_name} {item.last_name}",
@@ -863,6 +859,7 @@ def list_meters(
     rental_object_id: int | None = None,
     renter_id: int | None = None,
     tenant_id: int | None = None,
+    include_decommissioned: bool = False,
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
@@ -873,10 +870,9 @@ def list_meters(
         .outerjoin(Renter, RentalObject.renter_id == Renter.id)
     )
     if user.role != "admin":
-        query = query.where(or_(
-            Site.tenant_id.in_(select(Tenant.id).where(_legacy_tenant_scope(user))),
-            _rental_object_scope(user),
-        ))
+        query = query.where(_rental_object_scope(user))
+    if user.role != "admin" or not include_decommissioned:
+        query = query.where(Device.decommissioned_at.is_(None))
     if rental_object_id is not None:
         query = query.where(Site.rental_object_id == rental_object_id)
     if renter_id is not None:
@@ -904,7 +900,9 @@ def create_meter(
         name=data.name,
         meter_number=data.meter_number.strip(),
         kind=data.kind,
-        host=data.host,
+        installation_date=data.installation_date,
+        calibration_years=data.calibration_years,
+        host=data.host.strip(),
         port=data.port,
         unit_id=data.unit_id,
         enabled=data.enabled,
@@ -932,9 +930,13 @@ def update_meter(
     item = db.get(Device, meter_id)
     if item is None:
         raise HTTPException(status_code=404, detail="Zähler nicht gefunden")
-    for key in ("name", "meter_number", "kind", "host", "port", "unit_id", "enabled", "comment"):
+    for key in (
+        "name", "meter_number", "kind", "host", "port", "unit_id", "enabled", "comment",
+        "installation_date", "calibration_years",
+    ):
         setattr(item, key, getattr(data, key))
     item.meter_number = data.meter_number.strip()
+    item.host = data.host.strip()
     _set_meter_definition(db, item, data.meter_definition)
     if "rental_object_id" in data.model_fields_set:
         if data.rental_object_id is not None:
@@ -949,6 +951,55 @@ def update_meter(
     db.commit()
     db.refresh(item)
     return _meter_payload(item)
+
+
+@app.patch("/api/meters/{meter_id}/status")
+def update_meter_status(
+    meter_id: int,
+    data: MeterStatusInput,
+    _admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    item = db.get(Device, meter_id)
+    if item is None:
+        raise HTTPException(status_code=404, detail="Zähler nicht gefunden")
+    item.decommissioned_at = utc_now() if data.decommissioned else None
+    db.commit()
+    db.refresh(item)
+    return _meter_payload(item)
+
+
+@app.post("/api/meters/{meter_id}/readings", status_code=201)
+def create_manual_reading(
+    meter_id: int,
+    data: ManualReadingInput,
+    _admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    item = db.get(Device, meter_id)
+    if item is None:
+        raise HTTPException(status_code=404, detail="Zähler nicht gefunden")
+    point = db.get(MeasurementPoint, data.point_id)
+    if point is None or point.device_id != item.id:
+        raise HTTPException(status_code=404, detail="Messpunkt nicht gefunden")
+    reading = Reading(
+        point_id=point.id,
+        timestamp=_db_datetime(data.timestamp, db),
+        value=data.value,
+        comment=data.comment,
+    )
+    db.add(reading)
+    db.commit()
+    db.refresh(reading)
+    return {
+        "id": reading.id,
+        "device_id": item.id,
+        "point_id": point.id,
+        "timestamp": _utc(reading.timestamp).isoformat(),
+        "value": reading.value,
+        "unit": point.unit,
+        "comment": reading.comment,
+    }
 
 
 @app.delete("/api/meters/{meter_id}", status_code=204)
@@ -1159,7 +1210,7 @@ def _readings_query(user: User):
         .outerjoin(Renter, RentalObject.renter_id == Renter.id)
     )
     if user.role != "admin":
-        query = query.where(or_(_legacy_tenant_scope(user), _rental_object_scope(user)))
+        query = query.where(_rental_object_scope(user))
     return query
 
 
@@ -1344,11 +1395,7 @@ def _user_can_access_renter(db: Session, user: User, renter_id: int | None) -> b
         return True
     if renter_id is None:
         return False
-    if user.renter_id == renter_id:
-        return True
-    return db.scalar(select(Renter.id).where(
-        Renter.id == renter_id, Renter.user_id == user.id,
-    )) is not None
+    return user.renter_id == renter_id
 
 
 def _invoice_period(renter: Renter, year: int, month: int | None) -> tuple[date, date]:
@@ -1470,10 +1517,11 @@ def list_invoices(
 ):
     query = select(Invoice).order_by(Invoice.created_at.desc())
     if user.role != "admin":
-        conditions = [Renter.user_id == user.id]
-        if user.renter_id is not None:
-            conditions.append(Renter.id == user.renter_id)
-        query = query.join(Renter, Invoice.renter_id == Renter.id).where(or_(*conditions))
+        query = query.join(Renter, Invoice.renter_id == Renter.id)
+        if user.renter_id is None:
+            query = query.where(false())
+        else:
+            query = query.where(Renter.id == user.renter_id)
     return [_invoice_payload(item) for item in db.scalars(query).all()]
 
 

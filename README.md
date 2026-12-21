@@ -8,10 +8,14 @@ Backend, SQLite, einem React-/Tailwind-Frontend und einem Debian-Installer.
 
 - Admin- und Lesezugänge mit Passwort-Hashing und signierten Zugriffstokens;
   Lesezugänge sind einem Mieter zugeordnet, Admins haben keine Mieterzuordnung.
-- Mietobjekte mit Name, Ort, Straße, Flur, Etage und zugehörigem Mieter verwalten.
+- Mietobjekte mit Name, Ort, Straße, Flur, Etage und optionalem Mieter verwalten.
 - Mieter mit Adresse, Kontaktdaten und mehreren Lesezugängen in der Datenbank anlegen.
 - Zähler mit Zählernummer, Zählerart, Formularfeldern und Dropdowns für Verbindung,
   Mietobjekt und Messpunkte konfigurieren und kopieren.
+- Installationsdatum und Eichfrist (1–6 Jahre) je Zähler verwalten; das Tauschdatum
+  wird automatisch berechnet und erreichtes Ablaufdatum markiert.
+- Manuelle Messwerte mit Datum und Uhrzeit für Zähler ohne digitale Auslese erfassen.
+- Ausgebaute Zähler als ausgemustert markieren, ohne ihre Messwerte zu löschen.
 - Zählerprofile als JSON-Vorlagen vorhalten und formularbasiert in der
   Weboberfläche bearbeiten; Arten: `strom`, `wasser`, `gas`, `heizung`, `luft`.
 - Mehrere Zähler einem Mietobjekt zuordnen und Messwerte je Zähler filtern.
@@ -60,23 +64,24 @@ Backend weiter.
 Melde dich als Admin an und öffne **Zähler**. Dort werden vorhandene Zähler und
 ihre Messpunkte über Eingabefelder und Dropdowns konfiguriert. Zählernummer ist
 Pflichtangabe; die Zählerart wird bei einem ausgewählten Profil aus diesem übernommen.
-Das Kopieren-Symbol übernimmt die Konfiguration in einen neuen Datensatz, dessen
-Nummer vor dem Speichern einzutragen ist. Der Tab **Profile** enthält die
-formularbasierte Verwaltung der Zählerprofile. Die API stellt zusätzlich eine
-JSON-Konfigurationsschnittstelle für Importe und Exporte bereit. Ältere Importe
-ohne `meter_number` bleiben lesbar: Neue Geräte erhalten einen `ALT-<ID>`-Platzhalter,
-vorhandene Nummern bleiben erhalten. Ein ausdrücklich leeres Feld wird weiterhin mit
-`422` abgelehnt; die Pflichtvalidierung gilt für die Zählerverwaltung.
+Installationsdatum und die Eichfrist von 1 bis 6 Jahren bestimmen das automatische
+Tauschdatum. Host/IP kann leer bleiben, wenn Messwerte manuell erfasst werden;
+manuelle Messpunkte benötigen dann kein Modbus-Register.
+Der suchbare Filter über **Vorhandene Zähler** listet aktive Zähler nach Zählernummer;
+ausgemusterte Zähler stehen separat darunter. Das Kopieren-Symbol übernimmt die
+Konfiguration in einen neuen Datensatz, dessen Nummer vor dem Speichern einzutragen ist.
+Der Tab **Profile** enthält die formularbasierte Verwaltung der Zählerprofile. Die API
+stellt zusätzlich eine JSON-Konfigurationsschnittstelle für Importe und Exporte bereit.
 
-Unter **Mietobjekte** wird neben dem Mieter auch eine Mehrfachauswahl der Zähler
-getroffen. Auf **Verbrauchsdaten** kann ein Mieter über ein suchbares Combobox und
+Unter **Mietobjekte** wird optional ein Mieter und eine Mehrfachauswahl der Zähler
+getroffen. Objekte ohne Mieterzuordnung können ebenfalls angelegt werden. Auf **Verbrauchsdaten** kann ein Mieter über ein suchbares Combobox und
 danach optional ein Mietobjekt und ein einzelner Zähler ausgewählt werden. „Alle
 Mietobjekte“ aggregiert die Daten aller Objekte desselben Mieters. Mieter mit
 einem vergangenen Auszugsdatum erscheinen unter **Ältere Mieter**; das Setzen des
 Datums löscht keine Objekte oder Messwerte.
 
-Unter **Abrechnungen** kann ein Admin die auf allen Rechnungen erscheinende
-Absenderadresse pflegen. Für jeden Mieter können monatliche PDFs für einen
+Unter **Einstellungen → Verwaltung** kann ein Admin die auf allen Rechnungen erscheinende
+Absenderadresse pflegen. Unter **Abrechnungen** können für jeden Mieter monatliche PDFs für einen
 wählbaren Monat oder ein Jahres-PDF für das gewählte Jahr erzeugt werden. Kopf-
 und Fußtext sind je Abrechnung frei editierbar. Das Jahres-PDF umfasst nur den
 Zeitraum, in dem der Mieter im Mietobjekt wohnte; eine Abrechnung außerhalb von
@@ -116,7 +121,7 @@ zugeordnet werden. `register` beschreibt den Registerpunkt:
 }
 ```
 
-Die Beispieladressen sind Platzhalter. Vor der Inbetriebnahme müssen
+Für manuelle Messpunkte kann `register` weggelassen werden. Die Beispieladressen sind Platzhalter. Vor der Inbetriebnahme müssen
 Registeradresse, Funktion, Datentyp, Skalierung und ggf. Wortreihenfolge anhand
 des Handbuchs und der Modbus-Einstellungen des konkreten Zählers geprüft
 werden. Geräte werden über IP/Hostname, TCP-Port und Unit-ID konfiguriert.
@@ -152,8 +157,8 @@ Anwendung nicht unverschlüsselt über ein öffentliches Netz betreiben.
 - Modbus-TCP bietet selbst keine Verschlüsselung oder Authentifizierung.
   Geräteports sollten daher nur in einem vertrauenswürdigen, segmentierten
   Netzwerk erreichbar sein.
-- Das MVP legt Tabellen automatisch an; für produktive Schemaänderungen sind
-  künftig versionierte Datenbankmigrationen erforderlich.
+- Das Schema wird beim Start für eine neue Datenbank automatisch angelegt. Für
+  Produktivsysteme sind Schemaänderungen über versionierte Migrationen zu planen.
 - Messwerte werden nicht automatisch gelöscht. Beim Löschen eines Mietobjekts
   bleiben seine Zähler und Messwerte als nicht zugeordnet erhalten. Das manuelle
   Löschen eines Zählers oder Messpunkts entfernt auch die zugehörigen Messwerte.

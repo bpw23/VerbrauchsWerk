@@ -1,0 +1,74 @@
+import { useCallback, useEffect, useState } from "react";
+import { Settings2 } from "lucide-react";
+import { api } from "./api.js";
+import { Notice, PageHeading } from "./Management.jsx";
+
+const emptySettings = {
+  issuer_name: "",
+  issuer_street: "",
+  issuer_postal_code: "",
+  issuer_city: "",
+  issuer_email: "",
+  issuer_phone: "",
+};
+
+export function SettingsManagement({ onError }) {
+  const [settings, setSettings] = useState({ ...emptySettings });
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState("");
+  const [noticeKind, setNoticeKind] = useState("error");
+
+  const load = useCallback(async () => {
+    try {
+      const result = await api("/invoice-settings");
+      setSettings({ ...emptySettings, ...result });
+    } catch (reason) {
+      onError(reason.message);
+    } finally {
+      setLoading(false);
+    }
+  }, [onError]);
+
+  useEffect(() => { load(); }, [load]);
+
+  function update(field, value) {
+    setSettings((current) => ({ ...current, [field]: value }));
+  }
+
+  async function save(event) {
+    event.preventDefault();
+    setBusy(true);
+    setNotice("");
+    try {
+      const saved = await api("/invoice-settings", { method: "PUT", body: JSON.stringify(settings) });
+      setSettings({ ...emptySettings, ...saved });
+      setNoticeKind("success");
+      setNotice("Absenderadresse wurde gespeichert und wird auf neuen Abrechnungen verwendet.");
+    } catch (reason) {
+      setNoticeKind("error");
+      setNotice(reason.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return <>
+    <PageHeading eyebrow="VERWALTUNG" title="Einstellungen"
+      description="Zentrale Angaben für die Mieterstrom-Verwaltung." />
+    <form className="panel invoice-settings settings-panel" onSubmit={save}>
+      <div className="panel-heading"><div><h2>Absenderadresse</h2>
+        <p>Diese Adresse erscheint auf allen neu erzeugten Abrechnungen.</p></div><Settings2 size={18} /></div>
+      {loading ? <div className="table-empty">Einstellungen werden geladen…</div> : <div className="form-grid">
+        <label className="field-label">Name<input required maxLength={160} value={settings.issuer_name} onChange={(event) => update("issuer_name", event.target.value)} /></label>
+        <label className="field-label">Straße<input maxLength={255} value={settings.issuer_street} onChange={(event) => update("issuer_street", event.target.value)} /></label>
+        <label className="field-label">PLZ<input maxLength={20} value={settings.issuer_postal_code} onChange={(event) => update("issuer_postal_code", event.target.value)} /></label>
+        <label className="field-label">Ort<input maxLength={120} value={settings.issuer_city} onChange={(event) => update("issuer_city", event.target.value)} /></label>
+        <label className="field-label">E-Mail<input type="email" maxLength={255} value={settings.issuer_email} onChange={(event) => update("issuer_email", event.target.value)} /></label>
+        <label className="field-label">Telefon<input maxLength={80} value={settings.issuer_phone} onChange={(event) => update("issuer_phone", event.target.value)} /></label>
+      </div>}
+      <div className="form-actions"><button className="button button-primary" disabled={busy || loading}>{busy ? "Speichern…" : "Absenderadresse speichern"}</button></div>
+      <Notice text={notice} kind={noticeKind} />
+    </form>
+  </>;
+}

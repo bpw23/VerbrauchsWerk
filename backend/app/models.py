@@ -52,10 +52,12 @@ class RentalObject(Base):
     street: Mapped[str] = mapped_column(String(255), default="")
     floor: Mapped[str] = mapped_column(String(80), default="")
     level: Mapped[str] = mapped_column(String(80), default="")
-    renter_id: Mapped[int] = mapped_column(ForeignKey("renters.id", ondelete="RESTRICT"), index=True)
+    renter_id: Mapped[int | None] = mapped_column(
+        ForeignKey("renters.id", ondelete="RESTRICT"), nullable=True, index=True
+    )
     interval_minutes: Mapped[int] = mapped_column(Integer, default=15)
     last_polled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-    renter: Mapped[Renter] = relationship(back_populates="rental_objects")
+    renter: Mapped[Renter | None] = relationship(back_populates="rental_objects")
     sites: Mapped[list["Site"]] = relationship(back_populates="rental_object", cascade="all, delete-orphan")
 
 
@@ -108,7 +110,10 @@ class Device(Base):
     name: Mapped[str] = mapped_column(String(160))
     meter_number: Mapped[str] = mapped_column(String(100), default="")
     kind: Mapped[str] = mapped_column(String(16), default="strom")
-    host: Mapped[str] = mapped_column(String(255))
+    installation_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    calibration_years: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    decommissioned_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    host: Mapped[str] = mapped_column(String(255), default="")
     port: Mapped[int] = mapped_column(Integer, default=502)
     unit_id: Mapped[int] = mapped_column(Integer, default=1)
     meter_definition_id: Mapped[int | None] = mapped_column(
@@ -129,7 +134,7 @@ class MeasurementPoint(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     device_id: Mapped[int] = mapped_column(ForeignKey("devices.id", ondelete="CASCADE"), index=True)
     name: Mapped[str] = mapped_column(String(160))
-    register: Mapped[dict] = mapped_column(JSON)
+    register: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     unit: Mapped[str] = mapped_column(String(32), default="")
     comment: Mapped[str] = mapped_column(Text, default="")
     enabled: Mapped[bool] = mapped_column(Boolean, default=True)

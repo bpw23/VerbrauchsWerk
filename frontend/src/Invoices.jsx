@@ -1,26 +1,16 @@
 import { useCallback, useEffect, useState } from "react";
-import { Download, FileText, RefreshCw, Settings } from "lucide-react";
+import { Download, FileText, RefreshCw } from "lucide-react";
 import { api, dateTime, downloadApiFile } from "./api.js";
 import { Notice, PageHeading } from "./Management.jsx";
-
-const emptySettings = {
-  issuer_name: "",
-  issuer_street: "",
-  issuer_postal_code: "",
-  issuer_city: "",
-  issuer_email: "",
-  issuer_phone: "",
-};
 
 const monthNames = [
   "Januar", "Februar", "März", "April", "Mai", "Juni",
   "Juli", "August", "September", "Oktober", "November", "Dezember",
 ];
 
-export function InvoiceManagement({ user, onError }) {
+export function InvoiceManagement({ onError }) {
   const [renters, setRenters] = useState([]);
   const [invoices, setInvoices] = useState([]);
-  const [settings, setSettings] = useState({ ...emptySettings });
   const [renterId, setRenterId] = useState("");
   const [invoiceType, setInvoiceType] = useState("monthly");
   const [year, setYear] = useState(String(new Date().getFullYear()));
@@ -29,49 +19,26 @@ export function InvoiceManagement({ user, onError }) {
   const [footerText, setFooterText] = useState("");
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
-  const [settingsBusy, setSettingsBusy] = useState(false);
   const [downloadingId, setDownloadingId] = useState(null);
   const [notice, setNotice] = useState("");
   const [noticeKind, setNoticeKind] = useState("error");
 
   const load = useCallback(async () => {
     try {
-      const requests = [api("/consumption/renters"), api("/invoices")];
-      if (user.role === "admin") requests.push(api("/invoice-settings"));
-      const [renterItems, invoiceItems, settingsResult] = await Promise.all(requests);
+      const [renterItems, invoiceItems] = await Promise.all([
+        api("/consumption/renters"), api("/invoices"),
+      ]);
       setRenters(renterItems);
       setInvoices(invoiceItems);
-      if (settingsResult) setSettings({ ...emptySettings, ...settingsResult });
       setRenterId((current) => current || String(renterItems[0]?.id || ""));
     } catch (reason) {
       onError(reason.message);
     } finally {
       setLoading(false);
     }
-  }, [user.role, onError]);
+  }, [onError]);
 
   useEffect(() => { load(); }, [load]);
-
-  function updateSetting(field, value) {
-    setSettings((current) => ({ ...current, [field]: value }));
-  }
-
-  async function saveSettings(event) {
-    event.preventDefault();
-    setSettingsBusy(true);
-    setNotice("");
-    try {
-      const saved = await api("/invoice-settings", { method: "PUT", body: JSON.stringify(settings) });
-      setSettings({ ...emptySettings, ...saved });
-      setNoticeKind("success");
-      setNotice("Absenderadresse wurde gespeichert und wird auf neuen PDFs verwendet.");
-    } catch (reason) {
-      setNoticeKind("error");
-      setNotice(reason.message);
-    } finally {
-      setSettingsBusy(false);
-    }
-  }
 
   async function generate(event) {
     event.preventDefault();
@@ -118,19 +85,6 @@ export function InvoiceManagement({ user, onError }) {
   return <>
     <PageHeading eyebrow="ABRECHNUNGEN" title="Abrechnungen"
       description="Monatliche und jahresbasierte PDF-Abrechnungen mit Verbrauchswerten." />
-
-    {user.role === "admin" && <form className="panel invoice-settings" onSubmit={saveSettings}>
-      <div className="panel-heading"><div><h2>Absenderadresse</h2><p>Diese Adresse erscheint auf allen neu erzeugten Abrechnungen.</p></div><Settings size={18} /></div>
-      <div className="form-grid">
-        <label className="field-label">Name<input required maxLength={160} value={settings.issuer_name} onChange={(event) => updateSetting("issuer_name", event.target.value)} /></label>
-        <label className="field-label">Straße<input maxLength={255} value={settings.issuer_street} onChange={(event) => updateSetting("issuer_street", event.target.value)} /></label>
-        <label className="field-label">PLZ<input maxLength={20} value={settings.issuer_postal_code} onChange={(event) => updateSetting("issuer_postal_code", event.target.value)} /></label>
-        <label className="field-label">Ort<input maxLength={120} value={settings.issuer_city} onChange={(event) => updateSetting("issuer_city", event.target.value)} /></label>
-        <label className="field-label">E-Mail<input type="email" maxLength={255} value={settings.issuer_email} onChange={(event) => updateSetting("issuer_email", event.target.value)} /></label>
-        <label className="field-label">Telefon<input maxLength={80} value={settings.issuer_phone} onChange={(event) => updateSetting("issuer_phone", event.target.value)} /></label>
-      </div>
-      <div className="form-actions"><button className="button button-primary" disabled={settingsBusy}>{settingsBusy ? "Speichern…" : "Absenderadresse speichern"}</button></div>
-    </form>}
 
     <div className="management-layout invoice-layout">
       <form className="panel management-form" onSubmit={generate}>

@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, datetime
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -42,7 +42,7 @@ class PointInput(BaseModel):
 
     id: int | None = Field(default=None, gt=0)
     name: str = Field(min_length=1, max_length=160)
-    register: RegisterConfig
+    register: RegisterConfig | None = None
     unit: str = Field(default="", max_length=32)
     comment: str = ""
     enabled: bool = True
@@ -53,9 +53,11 @@ class DeviceInput(BaseModel):
 
     id: int | None = Field(default=None, gt=0)
     name: str = Field(min_length=1, max_length=160)
-    meter_number: str = Field(default="", max_length=100)
+    meter_number: str = Field(min_length=1, max_length=100)
     kind: MeterKind = "strom"
-    host: str = Field(min_length=1, max_length=255)
+    installation_date: date | None = None
+    calibration_years: int | None = Field(default=None, ge=1, le=6)
+    host: str = Field(default="", max_length=255)
     port: int = Field(default=502, ge=1, le=65535)
     unit_id: int = Field(default=1, ge=0, le=255)
     meter_definition: str | None = Field(default=None, pattern=r"^[a-zA-Z0-9_.-]{1,100}$")
@@ -75,7 +77,9 @@ class MeterInput(BaseModel):
     name: str = Field(min_length=1, max_length=160)
     meter_number: str = Field(min_length=1, max_length=100)
     kind: MeterKind = "strom"
-    host: str = Field(min_length=1, max_length=255)
+    installation_date: date | None = None
+    calibration_years: int | None = Field(default=None, ge=1, le=6)
+    host: str = Field(default="", max_length=255)
     port: int = Field(default=502, ge=1, le=65535)
     unit_id: int = Field(default=1, ge=0, le=255)
     meter_definition: str | None = Field(default=None, pattern=r"^[a-zA-Z0-9_.-]{1,100}$")
@@ -88,6 +92,21 @@ class MeterInput(BaseModel):
     @classmethod
     def validate_meter_number(cls, value: str) -> str:
         return _validate_meter_number(value)
+
+
+class MeterStatusInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    decommissioned: bool
+
+
+class ManualReadingInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    point_id: int = Field(gt=0)
+    timestamp: datetime
+    value: float = Field(allow_inf_nan=False)
+    comment: str = Field(default="", max_length=1000)
 
 
 class SiteInput(BaseModel):
@@ -121,7 +140,7 @@ class RentalObjectInput(BaseModel):
     street: str = Field(default="", max_length=255)
     floor: str = Field(default="", max_length=80)
     level: str = Field(default="", max_length=80)
-    renter_id: int = Field(gt=0)
+    renter_id: int | None = Field(default=None, gt=0)
     interval_minutes: int = Field(default=15, ge=1, le=10080)
     sites: list[SiteInput] = Field(default_factory=list)
 
@@ -223,7 +242,7 @@ class RentalObjectCreateInput(BaseModel):
     street: str = Field(default="", max_length=255)
     floor: str = Field(default="", max_length=80)
     level: str = Field(default="", max_length=80)
-    renter_id: int = Field(gt=0)
+    renter_id: int | None = Field(default=None, gt=0)
     interval_minutes: int = Field(default=15, ge=1, le=10080)
     meter_ids: list[int] | None = Field(default=None)
 

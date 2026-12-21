@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 
 import pytest
 from sqlalchemy import create_engine, select
@@ -11,17 +11,20 @@ os.environ.setdefault("SECRET_KEY", "test-secret-key-with-at-least-32-characters
 
 from app.database import Base
 from app.main import (
+    create_manual_reading,
     create_meter,
+    create_rental_object,
     list_consumption_renters,
     list_meters,
     list_readings,
-    list_tenants,
+    list_rental_objects,
     monthly_consumption,
     update_meter,
+    update_meter_status,
     update_rental_object,
 )
 from app.models import Device, MeterDefinition, Reading, RentalObject, Renter, Site, Tenant, User
-from app.schemas import MeterInput, RentalObjectCreateInput
+from app.schemas import ManualReadingInput, MeterInput, MeterStatusInput, RentalObjectCreateInput
 
 
 @pytest.fixture()
@@ -222,30 +225,6 @@ def test_additional_reader_sees_only_assigned_renter(db):
     assert list_meters(user=unassigned, db=db) == []
 
 
-def test_legacy_tenant_requires_renter_assignment(db):
-    _admin, primary, _rental_object = make_object(db)
-    primary.renter_id = None
-    unassigned = User(username="legacy-unassigned", password_hash="not-used", role="user")
-    db.add(unassigned)
-    db.flush()
-    legacy = Tenant(name="legacy-primary", user_id=primary.id)
-    other = Tenant(name="legacy-unassigned", user_id=unassigned.id)
-    db.add_all([legacy, other])
-    db.flush()
-    for tenant in (legacy, other):
-        site = Site(tenant_id=tenant.id, name=tenant.name)
-        db.add(site)
-        db.flush()
-        db.add(Device(
-            site_id=site.id, name=f"Meter {tenant.id}", host="192.0.2.1", meter_number="L-1"
-        ))
-    db.commit()
-
-    assert [item["name"] for item in list_tenants(user=primary, db=db)] == ["legacy-primary"]
-    assert list_tenants(user=unassigned, db=db) == []
-    assert list_meters(user=unassigned, db=db) == []
-
-
 def test_meter_input_rejects_blank_meter_number():
     with pytest.raises(ValueError, match="Zählernummer"):
         MeterInput.model_validate({
@@ -320,3 +299,67 @@ def test_consumption_renter_endpoint_is_limited_to_assigned_renter(db):
     visible = list_consumption_renters(user=additional, db=db)
     assert [item["id"] for item in visible] == [first_object.renter_id]
     assert list_consumption_renters(user=unassigned, db=db) == []
+
+
+def test_meter_calibration_replacement_date_and_manual_reading(db):
+    admin, _user, rental_object = make_object(db)
+    meter = create_meter(meter_input(
+        rental_object,
+        meter_definition=None,
+        host="",
+        installation_date=date(2024, 2, 29),
+        calibration_years=5,
+        points=[{
+            "name": "Wirkenergie",
+            "unit": "kWh",
+        }],
+    ), admin, db)
+
+    assert meter["host"] == ""
+    assert meter["replacement_date"] == "2029-02-28"
+    assert meter["is_expired"] is False
+
+    reading = create_manual_reading(meter["id"], ManualReadingInput.model_validate({
+        "point_id": meter["points"][0]["id"],
+        "timestamp": "2024-03-01T10:30:00+01:00",
+        "value": 123.45,
+        "comment": "Manuell abgelesen",
+    }), admin, db)
+
+    assert reading["value"] == 123.45
+    assert reading["timestamp"] == "2024-03-01T09:30:00+00:00"
+    assert db.scalar(select(Reading)).comment == "Manuell abgelesen"
+    assert list_readings(device_id=meter["id"], limit=500, user=admin, db=db)[0]["point_id"] == meter["points"][0]["id"]
+
+
+def test_decommissioned_meter_is_kept_but_hidden_from_active_list(db):
+    admin, _user, rental_object = make_object(db)
+    meter = create_meter(meter_input(rental_object, meter_definition=None), admin, db)
+
+    decommissioned = update_meter_status(
+        meter["id"], MeterStatusInput(decommissioned=True), admin, db,
+    )
+
+    assert decommissioned["is_decommissioned"] is True
+    assert decommissioned["decommissioned_at"] is not None
+    assert db.get(Device, meter["id"]) is not None
+    assert list_meters(user=admin, db=db) == []
+    assert len(list_meters(include_decommissioned=True, user=admin, db=db)) == 1
+
+    reactivated = update_meter_status(
+        meter["id"], MeterStatusInput(decommissioned=False), admin, db,
+    )
+    assert reactivated["is_decommissioned"] is False
+    assert len(list_meters(user=admin, db=db)) == 1
+
+
+def test_rental_object_can_be_created_without_renter(db):
+    admin, _user, _existing = make_object(db)
+    created = create_rental_object(RentalObjectCreateInput.model_validate({
+        "name": "Leerstand",
+        "location": "Beispielort",
+    }), admin, db)
+
+    assert created["renter_id"] is None
+    assert created["renter"] is None
+    assert created["id"] in {item["id"] for item in list_rental_objects(user=admin, db=db)}
