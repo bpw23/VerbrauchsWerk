@@ -9,7 +9,7 @@ from pathlib import Path
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Response
 from fastapi.middleware.cors import CORSMiddleware
-from sqlalchemy import false, or_, select
+from sqlalchemy import false, func, or_, select
 from sqlalchemy.orm import Session, joinedload
 
 from .auth import create_access_token, get_current_user, get_db, hash_password, require_admin, verify_password
@@ -1671,13 +1671,17 @@ def list_invoices(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    query = select(Invoice).order_by(Invoice.created_at.desc())
+    query = select(Invoice).order_by(
+        Invoice.year.desc(),
+        Invoice.month.desc(),
+        Invoice.period_start.desc(),
+        Invoice.created_at.desc(),
+    )
     if user.role != "admin":
-        query = query.join(Renter, Invoice.renter_id == Renter.id)
         if user.renter_id is None:
             query = query.where(false())
         else:
-            query = query.where(Renter.id == user.renter_id)
+            query = query.where(Invoice.renter_id == user.renter_id)
     return [_invoice_payload(item) for item in db.scalars(query).all()]
 
 
@@ -1687,11 +1691,11 @@ def create_invoice_pdf(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    if user.role != "admin":
+        raise HTTPException(status_code=403, detail="Adminrechte erforderlich")
     renter = db.get(Renter, data.renter_id)
     if renter is None:
         raise HTTPException(status_code=404, detail="Mieter nicht gefunden")
-    if not _user_can_access_renter(db, user, renter.id):
-        raise HTTPException(status_code=403, detail="Keine Berechtigung für diesen Mieter")
 
     rows, period_start, period_end, objects = _invoice_rows(
         db, user, renter, data.year, data.month,

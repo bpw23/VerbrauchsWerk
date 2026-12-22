@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import appLogo from "./icon.png";
 import {
   Activity, Building2, ChevronDown, CircleHelp, FileText, Gauge, LogOut, Pencil, Plus, RefreshCw,
-  ShieldCheck, Trash2, Users, X, Zap, Settings2, Menu,
+  ShieldCheck, Trash2, Users, X, Settings2, Menu,
 } from "lucide-react";
 import {
   Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis,
@@ -89,7 +90,7 @@ function Login({ onLogin, resetNotice }) {
 
   return <main className="login-shell">
     <div className="login-card">
-      <div className="brand-mark"><Zap size={31} fill="currentColor" /></div>
+      <img className="app-logo login-logo" src={appLogo} alt="VerbrauchsWerk Logo" />
       <p className="eyebrow">VERBRAUCHSWERK PORTAL</p>
       <h1>{setupRequired ? "Administrator einrichten." : "Schön, dass Sie da sind."}</h1>
       <p className="text-muted mt-2">{setupRequired
@@ -146,7 +147,7 @@ function App() {
 
   return <div className="app-shell">
     <aside id="main-navigation" className={`sidebar ${menuOpen ? "sidebar-open" : ""}`}>
-      <div className="sidebar-brand"><div className="brand-mark small"><Zap size={25} fill="currentColor" /></div><span>VerbrauchsWerk<span className="brand-dot">.</span></span>
+      <div className="sidebar-brand"><img className="app-logo sidebar-logo" src={appLogo} alt="" /><span>VerbrauchsWerk<span className="brand-dot">.</span></span>
         <button type="button" className="icon-button mobile-close" aria-label="Menü schließen" onClick={() => setMenuOpen(false)}><X size={21} /></button>
       </div>
       <div className="nav-caption">ÜBERSICHT</div>
@@ -180,7 +181,7 @@ function App() {
       <section className="page-content">
         {error && <div className="notice notice-error mb-5">{error}<button onClick={() => setError("")}><X size={20} /></button></div>}
         {page === "dashboard" && <Dashboard onError={setError} />}
-        {page === "invoices" && <InvoiceManagement onError={setError} />}
+        {page === "invoices" && <InvoiceManagement onError={setError} canCreate={user.role === "admin"} />}
         {page === "settings" && user.role === "admin" && <SettingsManagement onError={setError} onReset={(message) => {
           saveToken(null);
           setUser(null);
@@ -493,7 +494,7 @@ function Dashboard({ onError }) {
         <label className="field-label">Zähler<select value={meterFilter} onChange={(event) => setMeterFilter(event.target.value)}><option value="all">Alle Zähler</option>{meters.map((meter) => <option value={meter.id} key={meter.id}>{meter.name} · Nr. {meter.meter_number || "—"}</option>)}</select></label>
         <span className="refresh-note">{selectedMeter?.reading_mode === "modbus" ? `Abfrageintervall: alle ${selectedMeter.interval_minutes} Minuten` : ""}</span>
       </div>
-      <div className="stats-grid">
+      <div className="stats-grid dashboard-stats">
         <StatCard icon={<Gauge />} label="Zähler" value={meters.length} detail="im ausgewählten Filter" />
         <StatCard icon={<Activity />} label="Messwerte (30 Tage)" value={filteredReadings.length.toLocaleString("de-DE")} detail={meterFilter === "all" ? "alle Zähler" : "gefilterter Zähler"} />
         <StatCard icon={<RefreshCw />} label="Letzte Erfassung" value={newest ? dateTime(newest.timestamp) : "—"} detail={newest ? newest.site : "Noch keine Messwerte"} />

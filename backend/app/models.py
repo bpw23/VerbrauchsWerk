@@ -161,6 +161,20 @@ class AppMetadata(Base):
     value: Mapped[str] = mapped_column(Text, default="")
 
 
+class LogEntry(Base):
+    __tablename__ = "log_entries"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    timestamp: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, index=True)
+    level: Mapped[str] = mapped_column(String(16), index=True)
+    source: Mapped[str] = mapped_column(String(80), default="application")
+    message: Mapped[str] = mapped_column(Text)
+    device_id: Mapped[int | None] = mapped_column(
+        ForeignKey("devices.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    device_name: Mapped[str] = mapped_column(String(160), default="")
+
+
 class InvoiceSettings(Base):
     __tablename__ = "invoice_settings"
 

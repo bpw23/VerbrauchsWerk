@@ -114,18 +114,49 @@ def test_yearly_pdf_uses_rental_period_and_rejects_outside_month(db):
         }), admin, db)
 
 
-def test_invoice_pdf_is_limited_to_assigned_renter(db):
-    _admin, primary, renter, _device = make_invoice_data(db)
+def test_invoice_creation_is_admin_only_and_lists_are_scoped(db):
+    admin, primary, renter, _device = make_invoice_data(db)
     other = User(username="other", password_hash="x", role="user", renter_id=renter.id + 100)
     db.add(other)
     db.commit()
 
-    with pytest.raises(HTTPException, match="Keine Berechtigung"):
-        create_invoice_pdf(InvoiceGenerateInput.model_validate({
-            "renter_id": renter.id, "invoice_type": "monthly", "year": 2024, "month": 1,
-        }), other, db)
+    for actor in (primary, other):
+        with pytest.raises(HTTPException, match="Adminrechte"):
+            create_invoice_pdf(InvoiceGenerateInput.model_validate({
+                "renter_id": renter.id, "invoice_type": "monthly", "year": 2024, "month": 1,
+            }), actor, db)
 
-    own = create_invoice_pdf(InvoiceGenerateInput.model_validate({
+    response = create_invoice_pdf(InvoiceGenerateInput.model_validate({
         "renter_id": renter.id, "invoice_type": "monthly", "year": 2024, "month": 1,
-    }), primary, db)
-    assert own.body.startswith(b"%PDF")
+    }), admin, db)
+
+    own = list_invoices(user=primary, db=db)
+    assert len(own) == 1
+    assert own[0]["renter_id"] == renter.id
+    assert len(list_invoices(user=admin, db=db)) == 1
+    assert list_invoices(user=other, db=db) == []
+    downloaded = download_invoice_pdf(own[0]["id"], primary, db)
+    assert downloaded.body == response.body
+
+
+def test_invoice_list_is_sorted_by_year_and_month(db):
+    _admin, primary, renter, _device = make_invoice_data(db)
+    for year, month in [(2023, 12), (2024, 1), (2024, 2)]:
+        db.add(Invoice(
+            renter_id=renter.id,
+            renter_name="Max Muster",
+            invoice_type="monthly",
+            year=year,
+            month=month,
+            period_start=date(year, month, 1),
+            period_end=date(year, month, 28),
+            filename=f"abrechnung-{year}-{month}.pdf",
+            pdf_content=b"pdf",
+        ))
+    db.commit()
+
+    listed = list_invoices(user=primary, db=db)
+
+    assert [(item["year"], item["month"]) for item in listed] == [
+        (2024, 2), (2024, 1), (2023, 12),
+    ]

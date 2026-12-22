@@ -105,7 +105,7 @@ def build_invoice_pdf(data: dict) -> bytes:
     story.append(Spacer(1, 4 * mm))
 
     if data.get("header_text"):
-        story.append(Paragraph(f"<b>Kopftext</b><br/>{_text(data['header_text'])}", small))
+        story.append(Paragraph(_text(data['header_text']), small))
         story.append(Spacer(1, 4 * mm))
 
     headers = ["Mietobjekt", "Zähler / Nr.", "Messpunkt"]

@@ -8,7 +8,7 @@ const monthNames = [
   "Juli", "August", "September", "Oktober", "November", "Dezember",
 ];
 
-export function InvoiceManagement({ onError }) {
+export function InvoiceManagement({ onError, canCreate = true }) {
   const [renters, setRenters] = useState([]);
   const [invoices, setInvoices] = useState([]);
   const [renterId, setRenterId] = useState("");
@@ -26,7 +26,7 @@ export function InvoiceManagement({ onError }) {
   const load = useCallback(async () => {
     try {
       const [renterItems, invoiceItems] = await Promise.all([
-        api("/consumption/renters"), api("/invoices"),
+        canCreate ? api("/consumption/renters") : Promise.resolve([]), api("/invoices"),
       ]);
       setRenters(renterItems);
       setInvoices(invoiceItems);
@@ -36,12 +36,13 @@ export function InvoiceManagement({ onError }) {
     } finally {
       setLoading(false);
     }
-  }, [onError]);
+  }, [canCreate, onError]);
 
   useEffect(() => { load(); }, [load]);
 
   async function generate(event) {
     event.preventDefault();
+    if (!canCreate) return;
     setBusy(true);
     setNotice("");
     try {
@@ -84,10 +85,10 @@ export function InvoiceManagement({ onError }) {
 
   return <>
     <PageHeading eyebrow="ABRECHNUNGEN" title="Abrechnungen"
-      description="Monatliche und jahresbasierte PDF-Abrechnungen mit Verbrauchswerten." />
+      description={canCreate ? "Monatliche und jahresbasierte PDF-Abrechnungen mit Verbrauchswerten." : "Ihre von der Verwaltung erstellten Monats- und Jahresabrechnungen."} />
 
-    <div className="management-layout invoice-layout">
-      <form className="panel management-form" onSubmit={generate}>
+    <div className={`management-layout invoice-layout ${canCreate ? "" : "invoice-list-only"}`}>
+      {canCreate && <form className="panel management-form" onSubmit={generate}>
         <div className="panel-heading"><div><h2>Neue PDF-Abrechnung</h2><p>Kopf- und Fußtext werden mit der jeweiligen Rechnung gespeichert.</p></div><FileText size={23} /></div>
         <div className="form-grid">
           <label className="field-label">Mieter<select required value={renterId} onChange={(event) => setRenterId(event.target.value)}>
@@ -106,10 +107,10 @@ export function InvoiceManagement({ onError }) {
         {selectedRenter && <p className="field-help">Wohnzeitraum: {selectedRenter.move_in_date || "nicht gesetzt"} bis {selectedRenter.move_out_date || "heute"}. Die Jahresabrechnung wird auf diesen Zeitraum begrenzt.</p>}
         <div className="form-actions"><button className="button button-primary" disabled={busy || !renterId}>{busy ? "PDF wird erzeugt…" : <><RefreshCw size={20} />PDF erzeugen und herunterladen</>}</button></div>
         <Notice text={notice} kind={noticeKind} />
-      </form>
+      </form>}
 
       <div className="panel management-list-panel">
-        <div className="panel-heading"><div><h2>Erzeugte Abrechnungen</h2><p>Gespeicherte PDFs können erneut heruntergeladen werden.</p></div><span className="count-pill">{invoices.length}</span></div>
+        <div className="panel-heading"><div><h2>{canCreate ? "Erzeugte Abrechnungen" : "Meine Abrechnungen"}</h2><p>{canCreate ? "Gespeicherte PDFs können erneut heruntergeladen werden." : "Von der Verwaltung erstellte PDFs können heruntergeladen werden."}</p></div><span className="count-pill">{invoices.length}</span></div>
         {loading ? <div className="table-empty">Abrechnungen werden geladen…</div> : <div className="management-list">
           {invoices.map((item) => <div className="management-row" key={item.id}>
             <div><strong>{item.renter_name}</strong><span>{item.invoice_type === "monthly" ? `${monthNames[item.month - 1]} ${item.year}` : `Jahr ${item.year}`} · {item.period_start || "—"} bis {item.period_end || "—"}</span><span>Erstellt: {dateTime(item.created_at)}</span></div>
@@ -117,6 +118,7 @@ export function InvoiceManagement({ onError }) {
           </div>)}
           {!invoices.length && <div className="table-empty">Noch keine Abrechnungen erzeugt.</div>}
         </div>}
+        {!canCreate && <Notice text={notice} kind={noticeKind} />}
       </div>
     </div>
   </>;
