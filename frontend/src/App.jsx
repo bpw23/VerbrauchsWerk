@@ -15,7 +15,7 @@ import { SettingsManagement } from "./Settings.jsx";
 import { UserProfile } from "./UserProfile.jsx";
 import { LoggingManagement } from "./Logging.jsx";
 
-const colors = ["#287d69", "#e7a14b", "#6687d8", "#c66d82", "#8d72bd", "#54a5a2"];
+const colors = ["#1f8a5b", "#e7a14b", "#6687d8", "#c66d82", "#8d72bd", "#54a5a2"];
 const monthNames = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"];
 const githubProjectUrl = "https://github.com/bpw23/mieterstrom";
 const pageTitles = {

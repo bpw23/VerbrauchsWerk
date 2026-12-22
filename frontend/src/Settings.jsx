@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
-import { Database, Download, Mail, RefreshCw, Send, Settings2, Trash2 } from "lucide-react";
+import { Database, Download, Info, Mail, RefreshCw, Send, Settings2, Trash2 } from "lucide-react";
 import { api, dateTime, downloadApiFile } from "./api.js";
-import { Notice, PageHeading } from "./Management.jsx";
+import { Modal, Notice, PageHeading } from "./Management.jsx";
 
 const emptySettings = {
   issuer_name: "",
@@ -51,6 +51,7 @@ export function SettingsManagement({ onError, onReset }) {
   const [databaseNoticeKind, setDatabaseNoticeKind] = useState("error");
   const [emailNotice, setEmailNotice] = useState("");
   const [emailNoticeKind, setEmailNoticeKind] = useState("error");
+  const [smtpHelpOpen, setSmtpHelpOpen] = useState(false);
   const [resetBusy, setResetBusy] = useState(false);
 
   const load = useCallback(async () => {
@@ -202,20 +203,13 @@ export function SettingsManagement({ onError, onReset }) {
             <label className="field-label">SMTP-Port<input required type="number" min={1} max={65535} value={settings.smtp_port} onChange={(event) => update("smtp_port", Number(event.target.value))} /></label>
             <label className="field-label">SMTP-Benutzername<input maxLength={255} autoComplete="off" value={settings.smtp_username} onChange={(event) => update("smtp_username", event.target.value)} /></label>
             <label className="field-label">Absender-E-Mail<input type="email" maxLength={255} value={settings.smtp_from} onChange={(event) => update("smtp_from", event.target.value)} /></label>
-            <label className="field-label">Grußformel<input maxLength={255} value={settings.email_greeting} onChange={(event) => update("email_greeting", event.target.value)} /></label>
-            <label className="field-label">Name in E-Mail-Signatur<input maxLength={255} value={settings.email_name} onChange={(event) => update("email_name", event.target.value)} /></label>
             <label className="field-label">Verschlüsselung<select value={settings.smtp_use_ssl ? "ssl" : settings.smtp_use_tls ? "starttls" : "none"} onChange={(event) => {
               const mode = event.target.value;
               setSettings((current) => ({ ...current, smtp_use_tls: mode === "starttls", smtp_use_ssl: mode === "ssl" }));
             }}><option value="none">Keine</option><option value="starttls">STARTTLS</option><option value="ssl">SSL/TLS</option></select></label>
           </div>
-          <div className="smtp-password-info">
-            <strong>SMTP-Passwort einrichten</strong>
-            <p>Das Passwort wird nicht in der App gespeichert. Trage es auf dem Debian-Server in <code>/etc/mieterstrom/mieterstrom.env</code> ein:</p>
-            <code>SMTP_PASSWORD=dein-passwort</code>
-            <p>Falls das Passwort bereits in einem Secrets-Manager oder einer anderen Umgebung liegt, muss <code>SMTP_PASSWORD</code> für den Backend-Dienst bereitgestellt werden. Bei Gmail beispielsweise ein App-Passwort verwenden.</p>
-            <p>Danach den Backend-Dienst neu starten:</p>
-            <code>sudo systemctl restart mieterstrom</code>
+          <div className="smtp-password-info-trigger">
+            <button type="button" className="button button-secondary" onClick={() => setSmtpHelpOpen(true)}><Info size={19} />SMTP-Passwort einrichten</button>
           </div>
           <div className="form-actions mail-settings-actions">
             <button type="button" className="button button-secondary" disabled={emailTestBusy || !settings.admin_email} onClick={testEmail}><Send size={19} />{emailTestBusy ? "Test wird gesendet…" : "E-Mail testen"}</button>
@@ -224,9 +218,31 @@ export function SettingsManagement({ onError, onReset }) {
           <Notice text={emailNotice} kind={emailNoticeKind} />
         </section>
 
+        <section className="panel email-signature-settings-card">
+          <div className="panel-heading"><div><h2>E-Mail-Signatur</h2>
+            <p>Grußformel und Name für ausgehende E-Mails.</p></div><Mail size={23} /></div>
+          <div className="form-grid">
+            <label className="field-label">Grußformel<input maxLength={255} value={settings.email_greeting} onChange={(event) => update("email_greeting", event.target.value)} /></label>
+            <label className="field-label">Name in E-Mail-Signatur<input maxLength={255} value={settings.email_name} onChange={(event) => update("email_name", event.target.value)} /></label>
+          </div>
+          <div className="form-actions">
+            <button type="submit" className="button button-primary" disabled={busy}>{busy ? "Speichern…" : "Signatur speichern"}</button>
+          </div>
+        </section>
+
         <Notice text={notice} kind={noticeKind} />
       </>}
     </form>
+    {smtpHelpOpen && <Modal title="SMTP-Passwort einrichten" onClose={() => setSmtpHelpOpen(false)}>
+      <div className="smtp-password-info">
+        <strong>SMTP-Passwort einrichten</strong>
+        <p>Das Passwort wird nicht in der App gespeichert. Trage es auf dem Debian-Server in <code>/etc/mieterstrom/mieterstrom.env</code> ein:</p>
+        <code>SMTP_PASSWORD=dein-passwort</code>
+        <p>Falls das Passwort bereits in einem Secrets-Manager oder einer anderen Umgebung liegt, muss <code>SMTP_PASSWORD</code> für den Backend-Dienst bereitgestellt werden. Bei Gmail beispielsweise ein App-Passwort verwenden.</p>
+        <p>Danach den Backend-Dienst neu starten:</p>
+        <code>sudo systemctl restart mieterstrom</code>
+      </div>
+    </Modal>}
     <section className="panel database-settings">
       <div className="panel-heading"><div><h2>Datenbank</h2><p>Statistikdaten und Sicherheitskopie der aktuellen Datenbank.</p></div><Database size={23} /></div>
       {loading ? <div className="table-empty">Datenbankstatistik wird geladen…</div> : <>

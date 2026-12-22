@@ -1,0 +1,154 @@
+{
+  "key": "eastron_sdm630_m",
+  "name": "Eastron SDM630-M",
+  "manufacturer": "Eastron",
+  "model": "SDM630-M",
+  "config": {
+    "schema_version": 1,
+    "protocol": "modbus_tcp",
+    "kind": "strom",
+    "description": "Eastron SDM630-M: Input-Register (FC04), IEEE-754 Float32 in zwei Registern. Byte- und Wortreihenfolge vor Inbetriebnahme mit einem bekannten Messwert prüfen.",
+    "documentation_url": "https://www.eastroneurope.com/images/uploads/products/protocol/SDM630_MODBUS_Protocol.pdf",
+    "defaults": {
+      "port": 502,
+      "unit_id": 1
+    },
+    "points": [
+      {
+        "name": "Spannung L1-N",
+        "register": {
+          "address": 0,
+          "function": "input",
+          "data_type": "float32",
+          "endian": "big",
+          "word_order": "big",
+          "scale": 1,
+          "offset": 0
+        },
+        "unit": "V",
+        "comment": "Input-Register 30001 (PDU-Adresse 0x0000)",
+        "enabled": true
+      },
+      {
+        "name": "Spannung L2-N",
+        "register": {
+          "address": 2,
+          "function": "input",
+          "data_type": "float32",
+          "endian": "big",
+          "word_order": "big",
+          "scale": 1,
+          "offset": 0
+        },
+        "unit": "V",
+        "comment": "Input-Register 30003 (PDU-Adresse 0x0002)",
+        "enabled": true
+      },
+      {
+        "name": "Spannung L3-N",
+        "register": {
+          "address": 4,
+          "function": "input",
+          "data_type": "float32",
+          "endian": "big",
+          "word_order": "big",
+          "scale": 1,
+          "offset": 0
+        },
+        "unit": "V",
+        "comment": "Input-Register 30005 (PDU-Adresse 0x0004)",
+        "enabled": true
+      },
+      {
+        "name": "Strom L1",
+        "register": {
+          "address": 6,
+          "function": "input",
+          "data_type": "float32",
+          "endian": "big",
+          "word_order": "big",
+          "scale": 1,
+          "offset": 0
+        },
+        "unit": "A",
+        "comment": "Input-Register 30007 (PDU-Adresse 0x0006)",
+        "enabled": true
+      },
+      {
+        "name": "Strom L2",
+        "register": {
+          "address": 8,
+          "function": "input",
+          "data_type": "float32",
+          "endian": "big",
+          "word_order": "big",
+          "scale": 1,
+          "offset": 0
+        },
+        "unit": "A",
+        "comment": "Input-Register 30009 (PDU-Adresse 0x0008)",
+        "enabled": true
+      },
+      {
+        "name": "Strom L3",
+        "register": {
+          "address": 10,
+          "function": "input",
+          "data_type": "float32",
+          "endian": "big",
+          "word_order": "big",
+          "scale": 1,
+          "offset": 0
+        },
+        "unit": "A",
+        "comment": "Input-Register 30011 (PDU-Adresse 0x000A)",
+        "enabled": true
+      },
+      {
+        "name": "Wirkleistung gesamt",
+        "register": {
+          "address": 52,
+          "function": "input",
+          "data_type": "float32",
+          "endian": "big",
+          "word_order": "big",
+          "scale": 1,
+          "offset": 0
+        },
+        "unit": "W",
+        "comment": "Input-Register 30053 (PDU-Adresse 0x0034)",
+        "enabled": true
+      },
+      {
+        "name": "Wirkenergie Bezug",
+        "register": {
+          "address": 72,
+          "function": "input",
+          "data_type": "float32",
+          "endian": "big",
+          "word_order": "big",
+          "scale": 1,
+          "offset": 0
+        },
+        "unit": "kWh",
+        "comment": "Input-Register 30073 (PDU-Adresse 0x0048)",
+        "enabled": true
+      },
+      {
+        "name": "Wirkenergie Einspeisung",
+        "register": {
+          "address": 74,
+          "function": "input",
+          "data_type": "float32",
+          "endian": "big",
+          "word_order": "big",
+          "scale": 1,
+          "offset": 0
+        },
+        "unit": "kWh",
+        "comment": "Input-Register 30075 (PDU-Adresse 0x004A)",
+        "enabled": true
+      }
+    ]
+  }
+}
