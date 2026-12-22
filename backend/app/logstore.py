@@ -8,6 +8,7 @@ from .models import Device, LogEntry
 
 logger = logging.getLogger(__name__)
 LOG_LEVELS = ("error", "warning", "info")
+LOG_CATEGORIES = ("user", "data_source", "meter")
 
 
 def add_log(
@@ -16,11 +17,15 @@ def add_log(
     message: str,
     source: str,
     device: Device | None = None,
+    category: str = "data_source",
 ) -> LogEntry:
     if level not in LOG_LEVELS:
         raise ValueError(f"Unbekannte Log-Stufe: {level}")
+    if category not in LOG_CATEGORIES:
+        raise ValueError(f"Unbekannte Log-Kategorie: {category}")
     entry = LogEntry(
         level=level,
+        category=category,
         source=source,
         message=str(message),
         device_id=device.id if device is not None else None,
@@ -37,12 +42,18 @@ def write_log(
     source: str,
     device_id: int | None = None,
     device_name: str = "",
+    category: str = "data_source",
 ) -> None:
+    if level not in LOG_LEVELS:
+        raise ValueError(f"Unbekannte Log-Stufe: {level}")
+    if category not in LOG_CATEGORIES:
+        raise ValueError(f"Unbekannte Log-Kategorie: {category}")
     try:
         with session_factory() as db:
             device = db.get(Device, device_id) if device_id is not None else None
             db.add(LogEntry(
                 level=level,
+                category=category,
                 source=source,
                 message=str(message),
                 device_id=device.id if device is not None else None,

@@ -15,11 +15,12 @@ from sqlalchemy.orm import Session, joinedload
 from .auth import create_access_token, get_current_user, get_db, hash_password, require_admin, verify_password
 from .database import DATABASE_URL, SessionLocal, engine, initialize_database
 from .maintenance import backup_and_reset
+from .logstore import LOG_CATEGORIES, LOG_LEVELS, add_log, write_log
 from .models import (
-    AppMetadata, Device, Invoice, InvoiceSettings, MeterDefinition, MeasurementPoint,
+    AppMetadata, Device, Invoice, InvoiceSettings, LogEntry, MeterDefinition, MeasurementPoint,
     Reading, RentalObject, Renter, Site, Tenant, User, utc_now,
 )
-from .modbus import poll_device
+from .modbus import poll_device, read_device_values
 from .invoicing import APP_VERSION, MONTH_NAMES, build_invoice_pdf
 from .schemas import (
     AdminSetupInput,
@@ -50,6 +51,18 @@ INTERNAL_TENANT_PREFIX = "__rental_object__:"
 
 def _utc(value: datetime) -> datetime:
     return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value
+
+
+def _log_event(
+    db: Session,
+    category: str,
+    message: str,
+    *,
+    level: str = "info",
+    source: str = "application",
+    device: Device | None = None,
+) -> None:
+    add_log(db, level, message, source, device, category=category)
 
 
 def _auth_user_payload(user: User) -> dict:
@@ -503,8 +516,11 @@ async def _poll_loop():
                 await asyncio.to_thread(poll_device, device_id, SessionLocal)
         except asyncio.CancelledError:
             raise
-        except Exception:
+        except Exception as exc:
             logger.exception("Fehler in der Modbus-Polling-Schleife")
+            write_log(
+                SessionLocal, "error", f"Fehler in der Modbus-Polling-Schleife: {exc}", "modbus",
+            )
         await asyncio.sleep(10)
 
 
@@ -536,11 +552,68 @@ def health():
     return {"status": "ok"}
 
 
+@app.get("/api/logs/unread-count")
+def unread_log_count(
+    since: datetime = Query(...),
+    _admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    count = db.scalar(
+        select(func.count(LogEntry.id)).where(
+            LogEntry.category == "data_source",
+            LogEntry.level == "error",
+            LogEntry.timestamp > _db_datetime(since, db),
+        )
+    ) or 0
+    return {"count": count}
+
+
+@app.get("/api/logs")
+def list_logs(
+    category: str | None = Query(default=None),
+    level: str | None = Query(default=None),
+    limit: int = Query(default=500, ge=1, le=1000),
+    _admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    if category is not None and category not in LOG_CATEGORIES:
+        raise HTTPException(status_code=400, detail="Unbekannte Log-Kategorie")
+    if level is not None and level not in LOG_LEVELS:
+        raise HTTPException(status_code=400, detail="Unbekannte Log-Stufe")
+    query = select(LogEntry).order_by(LogEntry.timestamp.desc(), LogEntry.id.desc())
+    if category is not None:
+        query = query.where(LogEntry.category == category)
+    if level is not None:
+        query = query.where(LogEntry.level == level)
+    entries = db.scalars(query.limit(limit)).all()
+    counts = {
+        name: db.scalar(select(func.count(LogEntry.id)).where(LogEntry.category == name)) or 0
+        for name in LOG_CATEGORIES
+    }
+    return {
+        "entries": [{
+            "id": item.id,
+            "timestamp": _utc(item.timestamp).isoformat(),
+            "category": item.category,
+            "level": item.level,
+            "source": item.source,
+            "message": item.message,
+            "device_id": item.device_id,
+            "device_name": item.device_name,
+        } for item in entries],
+        "counts": counts,
+    }
+
+
 @app.post("/api/auth/login")
 def login(data: LoginInput, db: Session = Depends(get_db)):
     user = db.scalar(select(User).where(User.username == data.username))
     if user is None or not user.is_active or not verify_password(data.password, user.password_hash):
+        _log_event(db, "user", f"Login fehlgeschlagen für {data.username}", level="error", source="auth")
+        db.commit()
         raise HTTPException(status_code=401, detail="Benutzername oder Passwort ist falsch")
+    _log_event(db, "user", f"Login erfolgreich für {user.username}", source="auth")
+    db.commit()
     return {
         "access_token": create_access_token(user),
         "token_type": "bearer",
@@ -569,6 +642,7 @@ def setup_admin(data: AdminSetupInput, db: Session = Depends(get_db)):
             renter_id=None,
         )
         db.add(user)
+        _log_event(db, "user", f"Administrator {user.username} angelegt", source="auth")
         db.commit()
         db.refresh(user)
     return {
@@ -590,8 +664,11 @@ def change_password(
     db: Session = Depends(get_db),
 ):
     if not verify_password(data.current_password, user.password_hash):
+        _log_event(db, "user", f"Passwortwechsel fehlgeschlagen für {user.username}", level="error", source="auth")
+        db.commit()
         raise HTTPException(status_code=400, detail="Das aktuelle Passwort ist falsch")
     user.password_hash = hash_password(data.new_password)
+    _log_event(db, "user", f"Passwort für {user.username} geändert", source="auth")
     db.commit()
     return {"status": "ok"}
 
@@ -676,6 +753,7 @@ def create_rental_object(
     db.flush()
     if data.meter_ids is not None:
         _assign_meters(db, item.id, data.meter_ids)
+    _log_event(db, "meter", f"Mietobjekt {item.name} angelegt", source="mietobjekte")
     db.commit()
     db.refresh(item)
     return _rental_object_payload(item)
@@ -697,6 +775,9 @@ def update_rental_object(
         setattr(item, key, value)
     if data.meter_ids is not None:
         _assign_meters(db, item.id, data.meter_ids)
+    renter = db.get(Renter, item.renter_id) if item.renter_id is not None else None
+    renter_label = f"{renter.first_name} {renter.last_name}" if renter else "kein Mieter"
+    _log_event(db, "meter", f"Mietobjekt {item.name} aktualisiert (Mieter: {renter_label})", source="mietobjekte")
     db.commit()
     db.refresh(item)
     return _rental_object_payload(item)
@@ -713,6 +794,7 @@ def delete_rental_object(
         raise HTTPException(status_code=404, detail="Mietobjekt nicht gefunden")
     # Zähler und ihre Messwerte gehören nicht zum Mietobjekt und bleiben erhalten.
     _assign_meters(db, item.id, [])
+    _log_event(db, "meter", f"Mietobjekt {item.name} gelöscht", source="mietobjekte")
     db.delete(item)
     db.commit()
 
@@ -801,6 +883,8 @@ def create_renter(
     db.add(item)
     db.flush()
     user.renter_id = item.id
+    _log_event(db, "user", f"Benutzer {data.username} für Mieter {item.first_name} {item.last_name} angelegt", source="renters")
+    _log_event(db, "meter", f"Mieter {item.first_name} {item.last_name} angelegt", source="renters")
     db.commit()
     db.refresh(item)
     return _renter_payload(item)
@@ -845,6 +929,9 @@ def update_renter(
         if key in {"move_in_date", "move_out_date"} and key not in data.model_fields_set:
             continue
         setattr(item, key, value)
+    _log_event(db, "meter", f"Mieter {item.first_name} {item.last_name} aktualisiert", source="renters")
+    if data.username or data.password:
+        _log_event(db, "user", f"Benutzerzugang {item.user.username if item.user else data.username} aktualisiert", source="renters")
     db.commit()
     db.refresh(item)
     return _renter_payload(item)
@@ -867,6 +954,9 @@ def delete_renter(
     ]
     if additional_users:
         raise HTTPException(status_code=409, detail="Mieter kann erst gelöscht werden, wenn weitere Benutzer entfernt oder neu zugeordnet sind")
+    _log_event(db, "meter", f"Mieter {item.first_name} {item.last_name} gelöscht", source="renters")
+    if item.user is not None:
+        _log_event(db, "user", f"Benutzer {item.user.username} gelöscht", source="renters")
     db.delete(item)
     if item.user is not None:
         db.delete(item.user)
@@ -989,6 +1079,55 @@ def list_meters(
     ]
 
 
+@app.post("/api/meters/test-connection")
+def test_meter_connection(
+    data: MeterInput,
+    _admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    device = Device(
+        name=data.name,
+        reading_mode=data.reading_mode,
+        host=data.host.strip(),
+        port=data.port,
+        unit_id=data.unit_id,
+    )
+    point_inputs = data.points if data.points is not None else _profile_points(db, data.meter_definition)
+    points = [
+        MeasurementPoint(
+            name=point.name,
+            unit=point.unit,
+            register=point.register.model_dump() if point.register else None,
+            enabled=point.enabled,
+        )
+        for point in point_inputs
+    ]
+    try:
+        results = read_device_values(device, points)
+    except ValueError as exc:
+        _log_event(db, "data_source", f"Verbindungstest für {data.name} fehlgeschlagen: {exc}", level="error", source="modbus", device=device)
+        db.commit()
+        raise HTTPException(status_code=400, detail=str(exc))
+    except Exception as exc:
+        _log_event(db, "data_source", f"Verbindungstest für {data.name} fehlgeschlagen: {exc}", level="error", source="modbus", device=device)
+        db.commit()
+        raise HTTPException(status_code=502, detail=str(exc))
+    for result in results:
+        if result.get("error"):
+            _log_event(
+                db,
+                "data_source",
+                f"Messpunkt {result['point']} beim Verbindungstest für {data.name}: {result['error']}",
+                level="error",
+                source="modbus",
+                device=device,
+            )
+    if not any(result.get("error") for result in results):
+        _log_event(db, "data_source", f"Verbindungstest für {data.name} erfolgreich", level="info", source="modbus", device=device)
+    db.commit()
+    return {"results": results}
+
+
 @app.post("/api/meters", status_code=201)
 def create_meter(
     data: MeterInput,
@@ -1021,6 +1160,7 @@ def create_meter(
     if point_inputs is None and item.meter_definition_id is not None:
         point_inputs = _profile_points(db, data.meter_definition)
     _sync_meter_points(db, item, point_inputs)
+    _log_event(db, "meter", f"Zähler {item.name} (Nr. {item.meter_number}) angelegt", source="zaehler", device=item)
     db.commit()
     db.refresh(item)
     return _meter_payload(item)
@@ -1059,6 +1199,8 @@ def update_meter(
     if point_inputs is None and not item.points and item.meter_definition_id is not None:
         point_inputs = _profile_points(db, data.meter_definition)
     _sync_meter_points(db, item, point_inputs)
+    assignment_note = "; Mietobjektzuordnung geändert" if "rental_object_id" in data.model_fields_set else ""
+    _log_event(db, "meter", f"Zähler {item.name} aktualisiert{assignment_note}", source="zaehler", device=item)
     db.commit()
     db.refresh(item)
     return _meter_payload(item)
@@ -1075,6 +1217,8 @@ def update_meter_status(
     if item is None:
         raise HTTPException(status_code=404, detail="Zähler nicht gefunden")
     item.decommissioned_at = utc_now() if data.decommissioned else None
+    status_text = "als ausgebaut markiert" if data.decommissioned else "wieder aktiviert"
+    _log_event(db, "meter", f"Zähler {item.name} {status_text}", source="zaehler", device=item)
     db.commit()
     db.refresh(item)
     return _meter_payload(item)
@@ -1122,6 +1266,7 @@ def delete_meter(
     item = db.get(Device, meter_id)
     if item is None:
         raise HTTPException(status_code=404, detail="Zähler nicht gefunden")
+    _log_event(db, "meter", f"Zähler {item.name} (Nr. {item.meter_number}) gelöscht", source="zaehler", device=item)
     db.delete(item)
     db.commit()
 
@@ -1241,6 +1386,7 @@ def create_user(
         renter_id=None if data.is_admin else data.renter_id,
     )
     db.add(user)
+    _log_event(db, "user", f"Benutzer {user.username} angelegt", source="users")
     db.commit()
     db.refresh(user)
     return _user_payload(user, db)
@@ -1277,6 +1423,8 @@ def update_user(
         item.renter_id = None if data.is_admin else data.renter_id
         if data.password:
             item.password_hash = hash_password(data.password)
+        password_note = "; Passwort geändert" if data.password else ""
+        _log_event(db, "user", f"Benutzer {item.username} aktualisiert{password_note}", source="users")
         db.commit()
         db.refresh(item)
         return _user_payload(item, db)
@@ -1299,6 +1447,7 @@ def delete_user(
             primary_renter.user_id = None
             primary_renter.user = None
             db.flush()
+        _log_event(db, "user", f"Benutzer {item.username} gelöscht", source="users")
         db.delete(item)
         db.commit()
 

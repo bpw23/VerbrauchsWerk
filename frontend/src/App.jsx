@@ -13,6 +13,7 @@ import { MeterManagement } from "./Meters.jsx";
 import { InvoiceManagement } from "./Invoices.jsx";
 import { SettingsManagement } from "./Settings.jsx";
 import { UserProfile } from "./UserProfile.jsx";
+import { LoggingManagement } from "./Logging.jsx";
 
 const colors = ["#287d69", "#e7a14b", "#6687d8", "#c66d82", "#8d72bd", "#54a5a2"];
 const monthNames = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"];
@@ -24,8 +25,13 @@ const pageTitles = {
   renters: "Mieter",
   users: "Benutzer",
   settings: "Einstellungen",
+  logging: "Logging",
   profile: "Mein Konto",
 };
+
+function loggingSeenKey(userId) {
+  return `verbrauchswerk-logging-seen-${userId}`;
+}
 
 function Login({ onLogin, resetNotice }) {
   const [username, setUsername] = useState("");
@@ -121,16 +127,52 @@ function App() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [error, setError] = useState("");
   const [resetNotice, setResetNotice] = useState("");
+  const [unreadDataSourceErrors, setUnreadDataSourceErrors] = useState(0);
 
   useEffect(() => {
     if (!getToken()) return;
     api("/auth/me").then(setUser).catch(() => saveToken(null)).finally(() => setChecking(false));
   }, []);
 
+  useEffect(() => {
+    if (!user || user.role !== "admin") {
+      setUnreadDataSourceErrors(0);
+      return;
+    }
+    const key = loggingSeenKey(user.id);
+    if (page === "logging") {
+      localStorage.setItem(key, new Date().toISOString());
+      setUnreadDataSourceErrors(0);
+      return;
+    }
+    let active = true;
+    const checkUnread = async () => {
+      const stored = localStorage.getItem(key);
+      const since = stored || new Date().toISOString();
+      if (!stored) localStorage.setItem(key, since);
+      try {
+        const result = await api(`/logs/unread-count?since=${encodeURIComponent(since)}`);
+        if (active) setUnreadDataSourceErrors(result.count || 0);
+      } catch {
+        if (active) setUnreadDataSourceErrors(0);
+      }
+    };
+    checkUnread();
+    const interval = window.setInterval(checkUnread, 30000);
+    return () => {
+      active = false;
+      window.clearInterval(interval);
+    };
+  }, [user?.id, user?.role, page]);
+
   const navigate = useCallback((nextPage) => {
+    if (nextPage === "logging" && user?.role === "admin") {
+      localStorage.setItem(loggingSeenKey(user.id), new Date().toISOString());
+      setUnreadDataSourceErrors(0);
+    }
     setPage(nextPage);
     setMenuOpen(false);
-  }, []);
+  }, [user?.id, user?.role]);
 
   const logout = useCallback(() => {
     saveToken(null);
@@ -160,6 +202,7 @@ function App() {
         <button className={`nav-link ${page === "renters" ? "nav-active" : ""}`} onClick={() => navigate("renters")}><Users size={23} /> Mieter</button>
         <button className={`nav-link ${page === "users" ? "nav-active" : ""}`} onClick={() => navigate("users")}><Users size={23} /> Benutzer</button>
         <button className={`nav-link ${page === "settings" ? "nav-active" : ""}`} onClick={() => navigate("settings")}><Settings2 size={23} /> Einstellungen</button>
+        <button className={`nav-link ${page === "logging" ? "nav-active" : ""}`} onClick={() => navigate("logging")}><FileText size={23} /> Logging{unreadDataSourceErrors > 0 && <span className="nav-log-badge" title={`${unreadDataSourceErrors} neue Datenquellen-Fehler`}>{unreadDataSourceErrors > 99 ? "99+" : unreadDataSourceErrors}</span>}</button>
       </>}
       <div className="sidebar-bottom">
         <div className="help-card"><CircleHelp size={23} /><span>Ihre Daten werden regelmäßig von den konfigurierten Zählern abgefragt.</span></div>
@@ -189,6 +232,7 @@ function App() {
           setPage("dashboard");
           setMenuOpen(false);
         }} />}
+        {page === "logging" && user.role === "admin" && <LoggingManagement />}
         {page === "profile" && <UserProfile user={user} />}
         {page === "meters" && <MeterManagement onError={setError} />}
         {page === "rental-objects" && <RentalObjectManagement onError={setError} />}

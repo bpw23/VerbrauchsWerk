@@ -91,6 +91,26 @@ function emptyMeter() {
   };
 }
 
+function meterPayload(form) {
+  return {
+    name: form.name,
+    meter_number: form.meter_number.trim(),
+    kind: form.kind,
+    reading_mode: form.reading_mode,
+    interval_minutes: Number(form.interval_minutes),
+    installation_date: form.installation_date || null,
+    calibration_years: form.calibration_years ? Number(form.calibration_years) : null,
+    host: form.host.trim(),
+    port: Number(form.port),
+    unit_id: Number(form.unit_id),
+    meter_definition: form.meter_definition || null,
+    rental_object_id: form.rental_object_id ? Number(form.rental_object_id) : null,
+    enabled: form.enabled,
+    comment: form.comment,
+    points: form.points.map((point) => pointForPayload(point, form.reading_mode)),
+  };
+}
+
 function emptyProfile() {
   return {
     key: "neues_profil",
@@ -466,6 +486,9 @@ function MeterManager({ onError }) {
   const [valuesMeter, setValuesMeter] = useState(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [testBusy, setTestBusy] = useState(false);
+  const [testResults, setTestResults] = useState(null);
+  const [testError, setTestError] = useState("");
   const [notice, setNotice] = useState("");
   const [noticeKind, setNoticeKind] = useState("error");
 
@@ -485,6 +508,7 @@ function MeterManager({ onError }) {
   }, [onError]);
 
   useEffect(() => { load(); }, [load]);
+  useEffect(() => { setTestResults(null); setTestError(""); }, [form]);
 
   const activeMeters = meters.filter((item) => !item.is_decommissioned);
   const decommissionedMeters = meters.filter((item) => item.is_decommissioned);
@@ -591,27 +615,28 @@ function MeterManager({ onError }) {
     }));
   }
 
+  async function testConnection() {
+    setTestBusy(true);
+    setTestResults(null);
+    setTestError("");
+    try {
+      const response = await api("/meters/test-connection", {
+        method: "POST",
+        body: JSON.stringify(meterPayload(form)),
+      });
+      setTestResults(response.results || []);
+    } catch (reason) {
+      setTestError(reason.message);
+    } finally {
+      setTestBusy(false);
+    }
+  }
+
   async function submit(event) {
     event.preventDefault();
     setBusy(true);
     setNotice("");
-    const payload = {
-      name: form.name,
-      meter_number: form.meter_number.trim(),
-      kind: form.kind,
-      reading_mode: form.reading_mode,
-      interval_minutes: Number(form.interval_minutes),
-      installation_date: form.installation_date || null,
-      calibration_years: form.calibration_years ? Number(form.calibration_years) : null,
-      host: form.host.trim(),
-      port: Number(form.port),
-      unit_id: Number(form.unit_id),
-      meter_definition: form.meter_definition || null,
-      rental_object_id: form.rental_object_id ? Number(form.rental_object_id) : null,
-      enabled: form.enabled,
-      comment: form.comment,
-      points: form.points.map((point) => pointForPayload(point, form.reading_mode)),
-    };
+    const payload = meterPayload(form);
     try {
       if (editingId) await api(`/meters/${editingId}`, { method: "PUT", body: JSON.stringify(payload) });
       else await api("/meters", { method: "POST", body: JSON.stringify(payload) });
@@ -674,9 +699,24 @@ function MeterManager({ onError }) {
     </div>;
   }
 
+  const testActions = <button type="button" className="button button-secondary meter-test-button" disabled={testBusy} onClick={testConnection} title="Verbindung und Messpunkte testen">
+    <RefreshCw size={16} className={testBusy ? "animate-spin" : ""} />{testBusy ? "Wird gelesen…" : "Messpunkte auslesen"}
+  </button>;
+  const testDetails = testBusy
+    ? <span className="meter-test-status">Messpunkte werden gelesen…</span>
+    : testError
+      ? <span className="meter-test-error">{testError}</span>
+      : testResults?.length
+        ? <div className="meter-test-results" aria-live="polite">
+            {testResults.map((result, index) => <span className={result.error ? "meter-test-error" : "meter-test-value"} key={`${result.point}-${index}`}>
+              <strong>{result.point}:</strong> {result.error || `${result.value} ${result.unit}`.trim()}
+            </span>)}
+          </div>
+        : null;
+
   return <>
     <div className="management-layout single-column">
-    {formOpen && <Modal title={editingId ? "Zähler bearbeiten" : "Neuen Zähler anlegen"} description="Verbindung, Mietobjekt und Messpunkte über Felder konfigurieren." onClose={reset} wide>
+    {formOpen && <Modal title={editingId ? "Zähler bearbeiten" : "Neuen Zähler anlegen"} description="Verbindung, Mietobjekt und Messpunkte über Felder konfigurieren." onClose={reset} wide actions={form.reading_mode === "modbus" ? testActions : null} details={testDetails}>
     <form className="panel management-form" onSubmit={submit}>
       <div className="form-grid">
         <label className="field-label">Name<input required maxLength={160} value={form.name} onChange={(event) => update("name", event.target.value)} /></label>

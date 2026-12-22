@@ -43,27 +43,36 @@ else
   PACKAGE_MODE="nur App"
 fi
 
-if [[ ! -x "$APP_DIR/venv/bin/python" ]]; then
-  python3 -m venv "$APP_DIR/venv"
-fi
-
-PIP_ARGS=(install)
 if [[ "$PACKAGE_MODE" == "vollständig" ]]; then
-  PIP_ARGS+=(--upgrade)
+  if [[ ! -x "$APP_DIR/venv/bin/python" ]]; then
+    python3 -m venv "$APP_DIR/venv"
+  fi
+else
+  if [[ ! -x "$APP_DIR/venv/bin/python" ]]; then
+    echo "Die vorhandene Python-Umgebung unter $APP_DIR/venv fehlt. Führe das Update mit 'j' aus, um die Abhängigkeiten zu installieren." >&2
+    exit 1
+  fi
+  echo "Python-Abhängigkeiten werden nicht aktualisiert."
 fi
-PIP_ARGS+=(-r "$APP_DIR/backend/requirements.txt")
 
 # Nur versionierte App-Dateien kopieren, keine node_modules oder lokalen Build-Artefakte.
 git -C "$REPO_DIR" archive HEAD backend frontend config deploy | tar -x -C "$APP_DIR"
 install -d "$APP_DIR/config"
 chown -R root:root "$APP_DIR/backend" "$APP_DIR/frontend" "$APP_DIR/config" "$APP_DIR/deploy"
 
-"$APP_DIR/venv/bin/pip" "${PIP_ARGS[@]}"
+if [[ "$PACKAGE_MODE" == "vollständig" ]]; then
+  "$APP_DIR/venv/bin/pip" install --upgrade -r "$APP_DIR/backend/requirements.txt"
+fi
+
 pushd "$APP_DIR/frontend" >/dev/null
 if [[ "$PACKAGE_MODE" == "vollständig" ]]; then
   npm update
 else
-  npm install
+  if [[ ! -d node_modules ]]; then
+    echo "node_modules fehlt im Frontend. Führe das Update mit 'j' aus, um die npm-Abhängigkeiten zu installieren." >&2
+    exit 1
+  fi
+  echo "npm-Abhängigkeiten werden nicht aktualisiert."
 fi
 npm run build
 popd >/dev/null
@@ -72,11 +81,20 @@ rm -rf "$WEB_DIR/assets"
 cp -a "$APP_DIR/frontend/dist/." "$WEB_DIR/"
 chown -R root:root "$WEB_DIR"
 
-if systemctl restart mieterstrom; then
-  echo "Das Backend wurde neu gestartet; die Frontend-Dateien wurden aktualisiert."
-else
-  echo "Warnung: Der Backend-Dienst konnte nicht neu gestartet werden. Bitte systemctl status mieterstrom prüfen." >&2
+echo "Starte den Backend-Dienst mieterstrom neu ..."
+if ! systemctl restart mieterstrom; then
+  echo "Der Backend-Dienst konnte nicht neu gestartet werden. Bitte 'systemctl status mieterstrom' prüfen." >&2
+  exit 1
+fi
+if ! systemctl is-active --quiet mieterstrom; then
+  echo "Der Backend-Dienst ist nach dem Neustart nicht aktiv. Bitte 'systemctl status mieterstrom' prüfen." >&2
+  exit 1
 fi
 
-echo "Update abgeschlossen ($PACKAGE_MODE). Die Datenbank wurde nicht verändert."
-echo "Falls der Server weiterhin alte Inhalte ausliefert, Nginx mit 'systemctl reload nginx' neu laden; bei System- oder Kernelupdates ist gegebenenfalls ein Server-Neustart erforderlich."
+if systemctl is-active --quiet nginx; then
+  systemctl reload nginx
+  echo "Nginx wurde zusätzlich neu geladen."
+fi
+
+echo "Update abgeschlossen ($PACKAGE_MODE). Backend-Dienst neu gestartet und Frontend-Dateien aktualisiert; die Datenbank wurde nicht verändert."
+echo "Ein Neustart von Nginx allein startet das Backend nicht; dafür ist der oben ausgeführte Neustart des Dienstes 'mieterstrom' erforderlich."

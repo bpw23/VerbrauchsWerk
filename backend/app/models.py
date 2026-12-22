@@ -167,6 +167,7 @@ class LogEntry(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     timestamp: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, index=True)
     level: Mapped[str] = mapped_column(String(16), index=True)
+    category: Mapped[str] = mapped_column(String(32), default="data_source", index=True)
     source: Mapped[str] = mapped_column(String(80), default="application")
     message: Mapped[str] = mapped_column(Text)
     device_id: Mapped[int | None] = mapped_column(

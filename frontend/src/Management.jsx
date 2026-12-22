@@ -46,7 +46,7 @@ export function PageHeading({ eyebrow, title, description, children }) {
   </div>;
 }
 
-export function Modal({ title, description, onClose, children, wide = false }) {
+export function Modal({ title, description, onClose, children, wide = false, actions = null, details = null }) {
   useEffect(() => {
     function closeOnEscape(event) {
       if (event.key === "Escape") onClose();
@@ -59,7 +59,9 @@ export function Modal({ title, description, onClose, children, wide = false }) {
     if (event.target === event.currentTarget) onClose();
   }}>
     <div className={`modal-card ${wide ? "modal-card-wide" : ""}`} role="dialog" aria-modal="true" aria-label={title}>
-      <div className="panel-heading"><div><h2>{title}</h2>{description && <p>{description}</p>}</div>
+      <div className="panel-heading modal-heading"><div className="modal-heading-content">
+        <div className="modal-title-row"><h2>{title}</h2>{actions}{details && <div className="modal-header-details">{details}</div>}</div>
+        {description && <p>{description}</p>}</div>
         <button type="button" className="icon-button" aria-label="Dialog schließen" onClick={onClose}><X size={23} /></button></div>
       {children}
     </div>
