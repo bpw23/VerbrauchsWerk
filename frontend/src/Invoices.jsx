@@ -102,6 +102,7 @@ export function InvoiceManagement({ onError, canCreate = true }) {
   return <>
     <PageHeading eyebrow="ABRECHNUNGEN" title="Abrechnungen"
       description={canCreate ? "Monatliche und jahresbasierte PDF-Abrechnungen mit Verbrauchswerten." : "Ihre von der Verwaltung erstellten Monats- und Jahresabrechnungen."} />
+    <Notice text={notice} kind={noticeKind} />
 
     <div className={`management-layout invoice-layout ${canCreate ? "" : "invoice-list-only"}`}>
       {canCreate && <form className="panel management-form" onSubmit={generate}>
@@ -122,7 +123,6 @@ export function InvoiceManagement({ onError, canCreate = true }) {
         </div>
         {selectedRenter && <p className="field-help">Wohnzeitraum: {selectedRenter.move_in_date || "nicht gesetzt"} bis {selectedRenter.move_out_date || "heute"}. Die Jahresabrechnung wird auf diesen Zeitraum begrenzt.</p>}
         <div className="form-actions"><button className="button button-primary" disabled={busy || !renterId}>{busy ? "PDF wird erzeugt…" : <><RefreshCw size={20} />PDF erzeugen und herunterladen</>}</button></div>
-        <Notice text={notice} kind={noticeKind} />
       </form>}
 
       <div className="panel management-list-panel">
@@ -137,7 +137,6 @@ export function InvoiceManagement({ onError, canCreate = true }) {
           </div>)}
           {!invoices.length && <div className="table-empty">Noch keine Abrechnungen erzeugt.</div>}
         </div>}
-        {!canCreate && <Notice text={notice} kind={noticeKind} />}
       </div>
     </div>
   </>;

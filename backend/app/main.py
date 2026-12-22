@@ -14,7 +14,7 @@ from fastapi import Depends, FastAPI, HTTPException, Query, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from starlette.background import BackgroundTask
-from sqlalchemy import false, func, or_, select
+from sqlalchemy import delete, false, func, or_, select
 from sqlalchemy.orm import Session, joinedload
 
 from .auth import create_access_token, get_current_user, get_db, hash_password, require_admin, user_is_locked, verify_password
@@ -624,6 +624,37 @@ def list_logs(
         } for item in entries],
         "counts": counts,
     }
+
+
+@app.get("/api/logs/messages")
+def list_log_messages(
+    category: str | None = Query(default=None),
+    _admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    if category is not None and category not in LOG_CATEGORIES:
+        raise HTTPException(status_code=400, detail="Unbekannte Log-Kategorie")
+    query = select(LogEntry.message).distinct().order_by(LogEntry.message)
+    if category is not None:
+        query = query.where(LogEntry.category == category)
+    return {"messages": db.scalars(query).all()}
+
+
+@app.delete("/api/logs")
+def delete_logs(
+    message: str = Query(..., min_length=1),
+    category: str | None = Query(default=None),
+    _admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    if category is not None and category not in LOG_CATEGORIES:
+        raise HTTPException(status_code=400, detail="Unbekannte Log-Kategorie")
+    query = delete(LogEntry).where(LogEntry.message == message)
+    if category is not None:
+        query = query.where(LogEntry.category == category)
+    result = db.execute(query)
+    db.commit()
+    return {"status": "ok", "deleted": max(result.rowcount or 0, 0)}
 
 
 @app.post("/api/auth/login")
@@ -1748,6 +1779,35 @@ def update_invoice_settings(
     db.commit()
     db.refresh(item)
     return _invoice_settings_payload(item)
+
+
+@app.post("/api/settings/email-test")
+def test_email_settings(
+    data: InvoiceSettingsInput,
+    _admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    recipient = (data.admin_email or "").strip()
+    if not recipient:
+        raise HTTPException(status_code=400, detail="Bitte zuerst eine Admin-E-Mail-Adresse eintragen.")
+    try:
+        send_email(
+            recipient,
+            "Test-E-Mail von VerbrauchsWerk",
+            "Diese Test-E-Mail bestätigt den SMTP-Versand von VerbrauchsWerk.\n\nVerbrauchsWerk",
+            from_email=data.issuer_email or data.smtp_from or None,
+            config=data,
+        )
+    except Exception as exc:
+        _log_event(db, "user", f"E-Mail-Test an {recipient} fehlgeschlagen: {exc}", level="error", source="smtp")
+        db.commit()
+        raise HTTPException(
+            status_code=502,
+            detail="Test-E-Mail konnte nicht gesendet werden. Bitte SMTP-Konfiguration prüfen.",
+        ) from exc
+    _log_event(db, "user", f"E-Mail-Test an {recipient} gesendet", source="email")
+    db.commit()
+    return {"status": "sent", "recipient": recipient}
 
 
 def _metadata_datetime(db: Session, key: str) -> datetime | None:

@@ -314,9 +314,7 @@ export function RentalObjectManagement({ onError }) {
 
   return <>
     <PageHeading eyebrow="OBJEKTE VERWALTEN" title="Mietobjekte"
-      description="Ort, Flur, Etage und der zugeordnete Mieter bilden die Basis für die Messwerterfassung.">
-      <span className="role-pill">Adminbereich</span>
-    </PageHeading>
+      description="Ort, Flur, Etage und der zugeordnete Mieter bilden die Basis für die Messwerterfassung." />
     <div className="management-layout single-column">
       {formOpen && <Modal title={editingId ? "Mietobjekt bearbeiten" : "Neues Mietobjekt"} description="Optional kann ein Mieter zugeordnet werden; dieser sieht nur die Werte dieses Objekts." onClose={reset} wide>
       <form className="panel management-form" onSubmit={submit}>

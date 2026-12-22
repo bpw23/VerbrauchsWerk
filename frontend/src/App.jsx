@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import appLogo from "./icon.png";
 import {
   Activity, Building2, ChevronDown, FileText, Gauge, LockOpen, LogOut, Pencil, Plus, RefreshCw,
-  ShieldCheck, Trash2, Users, X, Settings2, Menu,
+  Trash2, Users, X, Settings2, Menu,
 } from "lucide-react";
 import {
   Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis,
@@ -688,7 +688,7 @@ function UserManagement({ onError }) {
   const adminCount = users.filter((item) => item.role === "admin").length;
 
   return <>
-    <div className="page-heading"><div><p className="eyebrow">ZUGRIFFSVERWALTUNG</p><h1>Benutzer</h1><p className="text-muted">Lesezugänge werden einem Mieter zugeordnet. Administratoren haben keine Mieterzuordnung.</p></div><span className="role-pill"><ShieldCheck size={20} /> Adminbereich</span></div>
+    <div className="page-heading"><div><p className="eyebrow">ZUGRIFFSVERWALTUNG</p><h1>Benutzer</h1><p className="text-muted">Lesezugänge werden einem Mieter zugeordnet. Administratoren haben keine Mieterzuordnung.</p></div></div>
     <div className="user-admin-grid">
       <form className="panel create-user-panel" onSubmit={submit}>
         <div className="panel-heading"><div><h2>{editingId ? "Benutzer bearbeiten" : "Neuen Benutzer anlegen"}</h2><p>Admin oder Lesezugang mit zugehörigem Mieter auswählen.</p></div><div className="panel-icon"><Plus size={23} /></div></div>

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Database, Download, RefreshCw, Settings2, Trash2 } from "lucide-react";
+import { Database, Download, Mail, RefreshCw, Send, Settings2, Trash2 } from "lucide-react";
 import { api, dateTime, downloadApiFile } from "./api.js";
 import { Notice, PageHeading } from "./Management.jsx";
 
@@ -42,10 +42,13 @@ export function SettingsManagement({ onError, onReset }) {
   const [busy, setBusy] = useState(false);
   const [downloadBusy, setDownloadBusy] = useState(false);
   const [updateBusy, setUpdateBusy] = useState(false);
+  const [emailTestBusy, setEmailTestBusy] = useState(false);
   const [notice, setNotice] = useState("");
   const [noticeKind, setNoticeKind] = useState("error");
   const [databaseNotice, setDatabaseNotice] = useState("");
   const [databaseNoticeKind, setDatabaseNoticeKind] = useState("error");
+  const [emailNotice, setEmailNotice] = useState("");
+  const [emailNoticeKind, setEmailNoticeKind] = useState("error");
   const [resetBusy, setResetBusy] = useState(false);
 
   const load = useCallback(async () => {
@@ -83,6 +86,24 @@ export function SettingsManagement({ onError, onReset }) {
       setNotice(reason.message);
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function testEmail() {
+    setEmailTestBusy(true);
+    setEmailNotice("");
+    try {
+      const result = await api("/settings/email-test", {
+        method: "POST",
+        body: JSON.stringify(settings),
+      });
+      setEmailNoticeKind("success");
+      setEmailNotice(`Test-E-Mail an ${result.recipient} gesendet.`);
+    } catch (reason) {
+      setEmailNoticeKind("error");
+      setEmailNotice(reason.message);
+    } finally {
+      setEmailTestBusy(false);
     }
   }
 
@@ -145,40 +166,61 @@ export function SettingsManagement({ onError, onReset }) {
     {updateInfo?.available && <div className="notice notice-success update-notice">
       Softwareupdate verfügbar: Version {updateInfo.latest_version} (aktuell {updateInfo.current_version}). <a href={updateInfo.url} target="_blank" rel="noreferrer">Release öffnen</a>
     </div>}
-    <form className="panel invoice-settings settings-panel" onSubmit={save}>
-      <div className="panel-heading"><div><h2>Absenderadresse</h2>
-        <p>Diese Adresse erscheint auf allen neu erzeugten Abrechnungen.</p></div><Settings2 size={23} /></div>
-      {loading ? <div className="table-empty">Einstellungen werden geladen…</div> : <div className="form-grid">
-        <label className="field-label">Name<input required maxLength={160} value={settings.issuer_name} onChange={(event) => update("issuer_name", event.target.value)} /></label>
-        <label className="field-label">Straße<input maxLength={255} value={settings.issuer_street} onChange={(event) => update("issuer_street", event.target.value)} /></label>
-        <label className="field-label">PLZ<input maxLength={20} value={settings.issuer_postal_code} onChange={(event) => update("issuer_postal_code", event.target.value)} /></label>
-        <label className="field-label">Ort<input maxLength={120} value={settings.issuer_city} onChange={(event) => update("issuer_city", event.target.value)} /></label>
-        <label className="field-label">E-Mail<input type="email" maxLength={255} value={settings.issuer_email} onChange={(event) => update("issuer_email", event.target.value)} /></label>
-        <label className="field-label">Telefon<input maxLength={80} value={settings.issuer_phone} onChange={(event) => update("issuer_phone", event.target.value)} /></label>
-      </div>}
-      <div className="panel-heading settings-subheading"><div><h2>E-Mail & Automatisierung</h2>
-        <p>Admin-Benachrichtigung und automatische Abrechnungen für alle Mieter.</p></div></div>
-      <div className="form-grid">
-        <label className="field-label">Admin-E-Mail<input type="email" maxLength={255} value={settings.admin_email} onChange={(event) => update("admin_email", event.target.value)} /><span className="field-help">Empfänger der jährlichen Backup-Erinnerung.</span></label>
-        <label className="checkbox-field settings-checkbox"><input type="checkbox" checked={settings.auto_monthly_invoices} onChange={(event) => update("auto_monthly_invoices", event.target.checked)} /> Monatliche Abrechnungen automatisch erstellen</label>
-        <label className="checkbox-field settings-checkbox"><input type="checkbox" checked={settings.auto_yearly_invoices} onChange={(event) => update("auto_yearly_invoices", event.target.checked)} /> Jährliche Abrechnungen automatisch erstellen</label>
-      </div>
-      <div className="panel-heading settings-subheading"><div><h2>SMTP-Server</h2>
-        <p>Verbindung für Abrechnungs- und Backup-E-Mails.</p></div></div>
-      <div className="form-grid">
-        <label className="field-label">SMTP-Host<input maxLength={255} placeholder="smtp.example.com" value={settings.smtp_host} onChange={(event) => update("smtp_host", event.target.value)} /></label>
-        <label className="field-label">SMTP-Port<input required type="number" min={1} max={65535} value={settings.smtp_port} onChange={(event) => update("smtp_port", Number(event.target.value))} /></label>
-        <label className="field-label">SMTP-Benutzername<input maxLength={255} autoComplete="off" value={settings.smtp_username} onChange={(event) => update("smtp_username", event.target.value)} /></label>
-        <label className="field-label">Absender-E-Mail<input type="email" maxLength={255} value={settings.smtp_from} onChange={(event) => update("smtp_from", event.target.value)} /></label>
-        <label className="field-label">Verschlüsselung<select value={settings.smtp_use_ssl ? "ssl" : settings.smtp_use_tls ? "starttls" : "none"} onChange={(event) => {
-          const mode = event.target.value;
-          setSettings((current) => ({ ...current, smtp_use_tls: mode === "starttls", smtp_use_ssl: mode === "ssl" }));
-        }}><option value="none">Keine</option><option value="starttls">STARTTLS</option><option value="ssl">SSL/TLS</option></select></label>
-      </div>
-      <p className="field-help">Monatsabrechnungen werden für den vorherigen Monat, Jahresabrechnungen für das vorige Jahr erzeugt.</p>
-      <p className="field-help">Das SMTP-Passwort wird weiterhin über SMTP_PASSWORD in der Server-Umgebung konfiguriert und nicht in der App gespeichert.</p>
-      <div className="form-actions"><button className="button button-primary" disabled={busy || loading}>{busy ? "Speichern…" : "Einstellungen speichern"}</button></div>
-      <Notice text={notice} kind={noticeKind} />
+    <form className="settings-form" onSubmit={save}>
+      {loading ? <div className="panel"><div className="table-empty">Einstellungen werden geladen…</div></div> : <>
+        <section className="panel invoice-settings-card">
+          <div className="panel-heading"><div><h2>Abrechnungen</h2>
+            <p>Absenderadresse und automatische Erstellung von Abrechnungen.</p></div><Settings2 size={23} /></div>
+          <div className="form-grid">
+            <label className="field-label">Name<input required maxLength={160} value={settings.issuer_name} onChange={(event) => update("issuer_name", event.target.value)} /></label>
+            <label className="field-label">Straße<input maxLength={255} value={settings.issuer_street} onChange={(event) => update("issuer_street", event.target.value)} /></label>
+            <label className="field-label">PLZ<input maxLength={20} value={settings.issuer_postal_code} onChange={(event) => update("issuer_postal_code", event.target.value)} /></label>
+            <label className="field-label">Ort<input maxLength={120} value={settings.issuer_city} onChange={(event) => update("issuer_city", event.target.value)} /></label>
+            <label className="field-label">E-Mail<input type="email" maxLength={255} value={settings.issuer_email} onChange={(event) => update("issuer_email", event.target.value)} /></label>
+            <label className="field-label">Telefon<input maxLength={80} value={settings.issuer_phone} onChange={(event) => update("issuer_phone", event.target.value)} /></label>
+          </div>
+          <div className="panel-heading settings-subheading"><div><h3>Automatisierung</h3>
+            <p>Monatliche und jährliche Abrechnungen für alle Mieter.</p></div></div>
+          <div className="form-grid">
+            <label className="checkbox-field settings-checkbox"><input type="checkbox" checked={settings.auto_monthly_invoices} onChange={(event) => update("auto_monthly_invoices", event.target.checked)} /> Monatliche Abrechnungen automatisch erstellen</label>
+            <label className="checkbox-field settings-checkbox"><input type="checkbox" checked={settings.auto_yearly_invoices} onChange={(event) => update("auto_yearly_invoices", event.target.checked)} /> Jährliche Abrechnungen automatisch erstellen</label>
+          </div>
+          <p className="field-help">Monatsabrechnungen werden für den vorherigen Monat, Jahresabrechnungen für das vorige Jahr erzeugt.</p>
+        </section>
+
+        <section className="panel mail-settings-card">
+          <div className="panel-heading"><div><h2>E-Mail & SMTP</h2>
+            <p>Admin-Benachrichtigung und SMTP-Versand.</p></div><Mail size={23} /></div>
+          <div className="form-grid">
+            <label className="field-label">Admin-E-Mail<input type="email" maxLength={255} value={settings.admin_email} onChange={(event) => update("admin_email", event.target.value)} /><span className="field-help">Empfänger der jährlichen Backup-Erinnerung und des E-Mail-Tests.</span></label>
+            <label className="field-label">SMTP-Host<input maxLength={255} placeholder="smtp.example.com" value={settings.smtp_host} onChange={(event) => update("smtp_host", event.target.value)} /></label>
+            <label className="field-label">SMTP-Port<input required type="number" min={1} max={65535} value={settings.smtp_port} onChange={(event) => update("smtp_port", Number(event.target.value))} /></label>
+            <label className="field-label">SMTP-Benutzername<input maxLength={255} autoComplete="off" value={settings.smtp_username} onChange={(event) => update("smtp_username", event.target.value)} /></label>
+            <label className="field-label">Absender-E-Mail<input type="email" maxLength={255} value={settings.smtp_from} onChange={(event) => update("smtp_from", event.target.value)} /></label>
+            <label className="field-label">Verschlüsselung<select value={settings.smtp_use_ssl ? "ssl" : settings.smtp_use_tls ? "starttls" : "none"} onChange={(event) => {
+              const mode = event.target.value;
+              setSettings((current) => ({ ...current, smtp_use_tls: mode === "starttls", smtp_use_ssl: mode === "ssl" }));
+            }}><option value="none">Keine</option><option value="starttls">STARTTLS</option><option value="ssl">SSL/TLS</option></select></label>
+          </div>
+          <div className="smtp-password-info">
+            <strong>SMTP-Passwort einrichten</strong>
+            <p>Das Passwort wird nicht in der App gespeichert. Trage es auf dem Debian-Server in <code>/etc/mieterstrom/mieterstrom.env</code> ein:</p>
+            <code>SMTP_PASSWORD=dein-passwort</code>
+            <p>Falls das Passwort bereits in einem Secrets-Manager oder einer anderen Umgebung liegt, muss <code>SMTP_PASSWORD</code> für den Backend-Dienst bereitgestellt werden. Bei Gmail beispielsweise ein App-Passwort verwenden.</p>
+            <p>Danach den Backend-Dienst neu starten:</p>
+            <code>sudo systemctl restart mieterstrom</code>
+          </div>
+          <div className="form-actions mail-settings-actions">
+            <button type="button" className="button button-secondary" disabled={emailTestBusy || !settings.admin_email} onClick={testEmail}><Send size={19} />{emailTestBusy ? "Test wird gesendet…" : "E-Mail testen"}</button>
+          </div>
+          <Notice text={emailNotice} kind={emailNoticeKind} />
+        </section>
+
+        <div className="form-actions settings-save-actions">
+          <button className="button button-primary" disabled={busy || loading}>{busy ? "Speichern…" : "Einstellungen speichern"}</button>
+        </div>
+        <Notice text={notice} kind={noticeKind} />
+      </>}
     </form>
     <section className="panel database-settings">
       <div className="panel-heading"><div><h2>Datenbank</h2><p>Statistikdaten und Sicherheitskopie der aktuellen Datenbank.</p></div><Database size={23} /></div>
