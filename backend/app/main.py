@@ -34,6 +34,7 @@ from .schemas import (
     MeterDefinitionInput,
     MeterStatusInput,
     PointInput,
+    PasswordChangeInput,
     RentalObjectCreateInput,
     RenterCreateInput,
     RenterUpdateInput,
@@ -49,6 +50,15 @@ INTERNAL_TENANT_PREFIX = "__rental_object__:"
 
 def _utc(value: datetime) -> datetime:
     return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value
+
+
+def _auth_user_payload(user: User) -> dict:
+    return {
+        "id": user.id,
+        "username": user.username,
+        "role": user.role,
+        "created_at": _utc(user.created_at).isoformat() if user.created_at else None,
+    }
 
 
 def _rental_object_scope(user: User):
@@ -534,7 +544,7 @@ def login(data: LoginInput, db: Session = Depends(get_db)):
     return {
         "access_token": create_access_token(user),
         "token_type": "bearer",
-        "user": {"id": user.id, "username": user.username, "role": user.role},
+        "user": _auth_user_payload(user),
     }
 
 
@@ -564,13 +574,69 @@ def setup_admin(data: AdminSetupInput, db: Session = Depends(get_db)):
     return {
         "access_token": create_access_token(user),
         "token_type": "bearer",
-        "user": {"id": user.id, "username": user.username, "role": user.role},
+        "user": _auth_user_payload(user),
     }
 
 
 @app.get("/api/auth/me")
 def me(user: User = Depends(get_current_user)):
-    return {"id": user.id, "username": user.username, "role": user.role}
+    return _auth_user_payload(user)
+
+
+@app.post("/api/auth/password")
+def change_password(
+    data: PasswordChangeInput,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    if not verify_password(data.current_password, user.password_hash):
+        raise HTTPException(status_code=400, detail="Das aktuelle Passwort ist falsch")
+    user.password_hash = hash_password(data.new_password)
+    db.commit()
+    return {"status": "ok"}
+
+
+@app.get("/api/account")
+def account(
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    objects = []
+    meters = []
+    if user.renter_id is not None:
+        objects = db.scalars(
+            select(RentalObject)
+            .where(RentalObject.renter_id == user.renter_id)
+            .order_by(RentalObject.name)
+        ).all()
+        object_ids = [item.id for item in objects]
+        if object_ids:
+            meters = db.scalars(
+                select(Device)
+                .options(joinedload(Device.site).joinedload(Site.rental_object))
+                .where(Device.site.has(Site.rental_object_id.in_(object_ids)))
+                .order_by(Device.name)
+            ).all()
+    return {
+        "user": _auth_user_payload(user),
+        "rental_objects": [{
+            "id": item.id,
+            "name": item.name,
+            "location": item.location,
+            "street": item.street,
+            "floor": item.floor,
+            "level": item.level,
+        } for item in objects],
+        "meters": [{
+            "id": item.id,
+            "name": item.name,
+            "meter_number": item.meter_number,
+            "kind": item.kind,
+            "rental_object": item.site.rental_object.name if item.site.rental_object else None,
+            "site": item.site.name,
+            "is_decommissioned": item.decommissioned_at is not None,
+        } for item in meters],
+    }
 
 
 @app.get("/api/tenants")

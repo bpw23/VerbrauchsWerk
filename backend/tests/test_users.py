@@ -10,10 +10,21 @@ from sqlalchemy.orm import Session
 
 os.environ.setdefault("SECRET_KEY", "test-secret-key-with-at-least-32-characters")
 
+from app.auth import hash_password, verify_password
 from app.database import Base
-from app.main import create_user, delete_user, list_users, update_renter, update_user
-from app.models import Renter, User
-from app.schemas import RenterUpdateInput, UserCreateInput, UserUpdateInput
+import app.database as database
+from app.main import (
+    account,
+    change_password,
+    create_user,
+    delete_user,
+    list_users,
+    me,
+    update_renter,
+    update_user,
+)
+from app.models import Device, RentalObject, Renter, Site, Tenant, User
+from app.schemas import PasswordChangeInput, RenterUpdateInput, UserCreateInput, UserUpdateInput
 
 
 @pytest.fixture()
@@ -172,4 +183,84 @@ def test_sqlite_serializes_last_admin_checks(tmp_path):
     assert sorted(results) == [200, 409]
     with Session(engine) as session:
         assert len(session.scalars(select(User).where(User.role == "admin")).all()) == 1
+    engine.dispose()
+
+
+def test_account_returns_only_own_rental_objects_and_meter_lists(db):
+    admin, primary, renter = make_users(db)
+    other_user = User(username="other", password_hash="not-used", role="user")
+    db.add(other_user)
+    db.flush()
+    other_renter = Renter(first_name="Erika", last_name="Fremd", user_id=other_user.id)
+    db.add(other_renter)
+    db.flush()
+    other_user.renter_id = other_renter.id
+    tenant = Tenant(name="Kontotest")
+    own_object = RentalObject(name="Eigene Wohnung", renter_id=renter.id)
+    other_object = RentalObject(name="Fremde Wohnung", renter_id=other_renter.id)
+    db.add_all([tenant, own_object, other_object])
+    db.flush()
+    own_site = Site(tenant_id=tenant.id, rental_object_id=own_object.id, name="Eigener Zählerplatz")
+    other_site = Site(tenant_id=tenant.id, rental_object_id=other_object.id, name="Fremder Zählerplatz")
+    db.add_all([own_site, other_site])
+    db.flush()
+    db.add_all([
+        Device(site_id=own_site.id, name="Eigener Zähler", meter_number="Eigen-1"),
+        Device(site_id=other_site.id, name="Fremder Zähler", meter_number="Fremd-1"),
+    ])
+    db.commit()
+
+    payload = account(primary, db)
+
+    assert payload["user"]["created_at"] is not None
+    assert [item["name"] for item in payload["rental_objects"]] == ["Eigene Wohnung"]
+    assert [item["meter_number"] for item in payload["meters"]] == ["Eigen-1"]
+    assert payload["meters"][0]["rental_object"] == "Eigene Wohnung"
+    assert "points" not in payload["meters"][0]
+    assert "readings" not in payload["meters"][0]
+    assert account(admin, db)["rental_objects"] == []
+    assert account(admin, db)["meters"] == []
+
+
+def test_own_password_change_requires_current_password(db):
+    _admin, primary, _renter = make_users(db)
+    primary.password_hash = hash_password("old-password-123")
+    db.commit()
+
+    with pytest.raises(HTTPException, match="aktuelle Passwort"):
+        change_password(PasswordChangeInput.model_validate({
+            "current_password": "wrong",
+            "new_password": "new-password-123",
+        }), primary, db)
+
+    change_password(PasswordChangeInput.model_validate({
+        "current_password": "old-password-123",
+        "new_password": "new-password-123",
+    }), primary, db)
+
+    assert verify_password("new-password-123", primary.password_hash)
+    assert me(primary)["username"] == primary.username
+    assert me(primary)["created_at"] is not None
+
+
+def test_sqlite_migration_adds_user_created_at(tmp_path, monkeypatch):
+    engine = create_engine(f"sqlite:///{(tmp_path / 'legacy.db').as_posix()}")
+    with engine.begin() as connection:
+        connection.exec_driver_sql(
+            "CREATE TABLE users (id INTEGER PRIMARY KEY, username VARCHAR(64), "
+            "password_hash VARCHAR(255), role VARCHAR(16), is_active BOOLEAN, renter_id INTEGER)"
+        )
+        connection.exec_driver_sql(
+            "INSERT INTO users (username, password_hash, role, is_active) "
+            "VALUES ('legacy', 'hash', 'admin', 1)"
+        )
+    monkeypatch.setattr(database, "engine", engine)
+
+    database.initialize_database()
+
+    with engine.connect() as connection:
+        columns = {row[1] for row in connection.exec_driver_sql("PRAGMA table_info(users)")}
+        created_at = connection.exec_driver_sql("SELECT created_at FROM users").scalar_one()
+    assert "created_at" in columns
+    assert created_at is not None
     engine.dispose()

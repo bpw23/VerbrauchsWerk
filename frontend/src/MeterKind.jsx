@@ -8,7 +8,7 @@ export const meterKinds = [
   { value: "luft", label: "Luft", icon: Wind },
 ];
 
-export function MeterKindIcon({ kind, size = 16, className = "" }) {
+export function MeterKindIcon({ kind, size = 21, className = "" }) {
   const Icon = meterKinds.find((item) => item.value === kind)?.icon || Zap;
   return <Icon size={size} className={className} aria-hidden="true" />;
 }

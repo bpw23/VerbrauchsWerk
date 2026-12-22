@@ -60,7 +60,7 @@ export function Modal({ title, description, onClose, children, wide = false }) {
   }}>
     <div className={`modal-card ${wide ? "modal-card-wide" : ""}`} role="dialog" aria-modal="true" aria-label={title}>
       <div className="panel-heading"><div><h2>{title}</h2>{description && <p>{description}</p>}</div>
-        <button type="button" className="icon-button" aria-label="Dialog schließen" onClick={onClose}><X size={18} /></button></div>
+        <button type="button" className="icon-button" aria-label="Dialog schließen" onClick={onClose}><X size={23} /></button></div>
       {children}
     </div>
   </div>;
@@ -196,13 +196,13 @@ export function RenterManagement({ onError }) {
         <Notice text={notice} kind={noticeKind} />
       </form></Modal>}
       <div className="panel management-list-panel">
-        <div className="panel-heading"><div><h2>Vorhandene Mieter</h2><p>Mieter und ihre Lesezugänge werden verwaltet.</p></div><div className="heading-actions"><span className="count-pill">{items.length}</span><button type="button" className="button button-primary" onClick={openCreate}><Plus size={16} /> Neuer Mieter</button></div></div>
+        <div className="panel-heading"><div><h2>Vorhandene Mieter</h2><p>Mieter und ihre Lesezugänge werden verwaltet.</p></div><div className="heading-actions"><span className="count-pill">{items.length}</span><button type="button" className="button button-primary" onClick={openCreate}><Plus size={21} /> Neuer Mieter</button></div></div>
         {loading ? <div className="table-empty">Mieter werden geladen…</div> : <div className="management-list">
           {items.map((item) => <div className="management-row" key={item.id}>
             <div><strong>{item.first_name} {item.last_name}</strong><span>{item.username || "Kein primärer Lesezugang"} · {item.city || "Ort nicht angegeben"}</span>
               <span>Einzug: {item.move_in_date || "nicht gesetzt"} · {item.is_former ? `Auszug: ${item.move_out_date}` : "aktiver Mieter"}</span></div>
-            <div className="row-actions"><button type="button" className="icon-button" aria-label="Bearbeiten" title="Bearbeiten" onClick={() => edit(item)}><Pencil size={16} /></button>
-              <button type="button" className="icon-button danger-button" aria-label="Löschen" title="Löschen" onClick={() => remove(item)}><Trash2 size={16} /></button></div>
+            <div className="row-actions"><button type="button" className="icon-button" aria-label="Bearbeiten" title="Bearbeiten" onClick={() => edit(item)}><Pencil size={21} /></button>
+              <button type="button" className="icon-button danger-button" aria-label="Löschen" title="Löschen" onClick={() => remove(item)}><Trash2 size={21} /></button></div>
           </div>)}
           {!items.length && <div className="table-empty">Noch keine Mieter angelegt.</div>}
         </div>}
@@ -339,7 +339,7 @@ export function RentalObjectManagement({ onError }) {
         <Notice text={notice} kind={noticeKind} />
       </form></Modal>}
       <div className="panel management-list-panel">
-        <div className="panel-heading"><div><h2>Vorhandene Mietobjekte</h2><p>Mieter und Zähler werden direkt dem Objekt zugeordnet.</p></div><div className="heading-actions"><span className="count-pill">{items.length}</span><button type="button" className="button button-primary" onClick={openCreate}><Plus size={16} /> Neues Mietobjekt</button></div></div>
+        <div className="panel-heading"><div><h2>Vorhandene Mietobjekte</h2><p>Mieter und Zähler werden direkt dem Objekt zugeordnet.</p></div><div className="heading-actions"><span className="count-pill">{items.length}</span><button type="button" className="button button-primary" onClick={openCreate}><Plus size={21} /> Neues Mietobjekt</button></div></div>
         {loading ? <div className="table-empty">Mietobjekte werden geladen…</div> : <div className="management-list">
           {items.map((item) => <div className="management-row" key={item.id}>
             <div><strong>{item.name}</strong><span>{item.renter || "Kein Mieter zugeordnet"} · {[item.location, item.street].filter(Boolean).join(", ") || "Adresse nicht angegeben"}</span>
@@ -348,8 +348,8 @@ export function RentalObjectManagement({ onError }) {
                 const meter = meters.find((entry) => entry.id === id);
                 return meter ? `${meter.name} · Nr. ${meter.meter_number || "—"} · ${meter.kind}` : null;
               }).filter(Boolean).join("; ") || "—"}</span></div>
-            <div className="row-actions"><button type="button" className="icon-button" aria-label="Bearbeiten" title="Bearbeiten" onClick={() => edit(item)}><Pencil size={16} /></button>
-              <button type="button" className="icon-button danger-button" aria-label="Löschen" title="Löschen" onClick={() => remove(item)}><Trash2 size={16} /></button></div>
+            <div className="row-actions"><button type="button" className="icon-button" aria-label="Bearbeiten" title="Bearbeiten" onClick={() => edit(item)}><Pencil size={21} /></button>
+              <button type="button" className="icon-button danger-button" aria-label="Löschen" title="Löschen" onClick={() => remove(item)}><Trash2 size={21} /></button></div>
           </div>)}
           {!items.length && <div className="table-empty">Noch keine Mietobjekte angelegt.</div>}
         </div>}

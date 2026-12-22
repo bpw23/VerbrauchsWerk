@@ -88,7 +88,7 @@ export function InvoiceManagement({ onError }) {
 
     <div className="management-layout invoice-layout">
       <form className="panel management-form" onSubmit={generate}>
-        <div className="panel-heading"><div><h2>Neue PDF-Abrechnung</h2><p>Kopf- und Fußtext werden mit der jeweiligen Rechnung gespeichert.</p></div><FileText size={18} /></div>
+        <div className="panel-heading"><div><h2>Neue PDF-Abrechnung</h2><p>Kopf- und Fußtext werden mit der jeweiligen Rechnung gespeichert.</p></div><FileText size={23} /></div>
         <div className="form-grid">
           <label className="field-label">Mieter<select required value={renterId} onChange={(event) => setRenterId(event.target.value)}>
             <option value="">Mieter auswählen</option>{renters.map((renter) => <option value={renter.id} key={renter.id}>{renter.name}</option>)}
@@ -104,7 +104,7 @@ export function InvoiceManagement({ onError }) {
           <label className="field-label form-span-2">Fußtext<textarea maxLength={2000} value={footerText} onChange={(event) => setFooterText(event.target.value)} placeholder="Freier Text im Fußteil" /></label>
         </div>
         {selectedRenter && <p className="field-help">Wohnzeitraum: {selectedRenter.move_in_date || "nicht gesetzt"} bis {selectedRenter.move_out_date || "heute"}. Die Jahresabrechnung wird auf diesen Zeitraum begrenzt.</p>}
-        <div className="form-actions"><button className="button button-primary" disabled={busy || !renterId}>{busy ? "PDF wird erzeugt…" : <><RefreshCw size={15} />PDF erzeugen und herunterladen</>}</button></div>
+        <div className="form-actions"><button className="button button-primary" disabled={busy || !renterId}>{busy ? "PDF wird erzeugt…" : <><RefreshCw size={20} />PDF erzeugen und herunterladen</>}</button></div>
         <Notice text={notice} kind={noticeKind} />
       </form>
 
@@ -113,7 +113,7 @@ export function InvoiceManagement({ onError }) {
         {loading ? <div className="table-empty">Abrechnungen werden geladen…</div> : <div className="management-list">
           {invoices.map((item) => <div className="management-row" key={item.id}>
             <div><strong>{item.renter_name}</strong><span>{item.invoice_type === "monthly" ? `${monthNames[item.month - 1]} ${item.year}` : `Jahr ${item.year}`} · {item.period_start || "—"} bis {item.period_end || "—"}</span><span>Erstellt: {dateTime(item.created_at)}</span></div>
-            <div className="row-actions"><button type="button" className="icon-button" aria-label="PDF herunterladen" title="Herunterladen" disabled={downloadingId === item.id} onClick={() => download(item)}><Download size={16} /></button></div>
+            <div className="row-actions"><button type="button" className="icon-button" aria-label="PDF herunterladen" title="Herunterladen" disabled={downloadingId === item.id} onClick={() => download(item)}><Download size={21} /></button></div>
           </div>)}
           {!invoices.length && <div className="table-empty">Noch keine Abrechnungen erzeugt.</div>}
         </div>}

@@ -18,6 +18,16 @@ def initialize_database() -> None:
     from . import models  # noqa: F401 - Registrieren aller Tabellen vor create_all
 
     Base.metadata.create_all(bind=engine)
+    if engine.dialect.name == "sqlite":
+        with engine.begin() as connection:
+            columns = {
+                row[1] for row in connection.exec_driver_sql("PRAGMA table_info(users)")
+            }
+            if "created_at" not in columns:
+                connection.exec_driver_sql("ALTER TABLE users ADD COLUMN created_at DATETIME")
+            connection.exec_driver_sql(
+                "UPDATE users SET created_at = CURRENT_TIMESTAMP WHERE created_at IS NULL"
+            )
 
 
 if DATABASE_URL.startswith("sqlite"):

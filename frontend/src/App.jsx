@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Activity, Building2, ChevronDown, CircleHelp, FileText, Gauge, LogOut, Pencil, Plus, RefreshCw,
-  ShieldCheck, Trash2, Users, X, Zap, Settings2,
+  ShieldCheck, Trash2, Users, X, Zap, Settings2, Menu,
 } from "lucide-react";
 import {
   Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis,
@@ -11,6 +11,7 @@ import { RentalObjectManagement, RenterManagement } from "./Management.jsx";
 import { MeterManagement } from "./Meters.jsx";
 import { InvoiceManagement } from "./Invoices.jsx";
 import { SettingsManagement } from "./Settings.jsx";
+import { UserProfile } from "./UserProfile.jsx";
 
 const colors = ["#287d69", "#e7a14b", "#6687d8", "#c66d82", "#8d72bd", "#54a5a2"];
 const monthNames = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"];
@@ -22,6 +23,7 @@ const pageTitles = {
   renters: "Mieter",
   users: "Benutzer",
   settings: "Einstellungen",
+  profile: "Mein Konto",
 };
 
 function Login({ onLogin, resetNotice }) {
@@ -87,7 +89,7 @@ function Login({ onLogin, resetNotice }) {
 
   return <main className="login-shell">
     <div className="login-card">
-      <div className="brand-mark"><Zap size={24} fill="currentColor" /></div>
+      <div className="brand-mark"><Zap size={31} fill="currentColor" /></div>
       <p className="eyebrow">VERBRAUCHSWERK PORTAL</p>
       <h1>{setupRequired ? "Administrator einrichten." : "Schön, dass Sie da sind."}</h1>
       <p className="text-muted mt-2">{setupRequired
@@ -115,6 +117,7 @@ function App() {
   const [user, setUser] = useState(null);
   const [checking, setChecking] = useState(Boolean(getToken()));
   const [page, setPage] = useState("dashboard");
+  const [menuOpen, setMenuOpen] = useState(false);
   const [error, setError] = useState("");
   const [resetNotice, setResetNotice] = useState("");
 
@@ -123,46 +126,59 @@ function App() {
     api("/auth/me").then(setUser).catch(() => saveToken(null)).finally(() => setChecking(false));
   }, []);
 
+  const navigate = useCallback((nextPage) => {
+    setPage(nextPage);
+    setMenuOpen(false);
+  }, []);
+
   const logout = useCallback(() => {
     saveToken(null);
     setUser(null);
     setPage("dashboard");
+    setMenuOpen(false);
   }, []);
 
-  if (checking) return <div className="loading-screen"><RefreshCw className="animate-spin" /> Laden…</div>;
+  if (checking) return <div className="loading-screen"><RefreshCw size={31} className="animate-spin" /> Laden…</div>;
   if (!user) return <Login resetNotice={resetNotice} onLogin={(loggedUser) => {
     setUser(loggedUser);
     setResetNotice("");
   }} />;
 
   return <div className="app-shell">
-    <aside className="sidebar">
-      <div className="sidebar-brand"><div className="brand-mark small"><Zap size={19} fill="currentColor" /></div><span>VerbrauchsWerk<span className="brand-dot">.</span></span></div>
+    <aside id="main-navigation" className={`sidebar ${menuOpen ? "sidebar-open" : ""}`}>
+      <div className="sidebar-brand"><div className="brand-mark small"><Zap size={25} fill="currentColor" /></div><span>VerbrauchsWerk<span className="brand-dot">.</span></span>
+        <button type="button" className="icon-button mobile-close" aria-label="Menü schließen" onClick={() => setMenuOpen(false)}><X size={21} /></button>
+      </div>
       <div className="nav-caption">ÜBERSICHT</div>
-      <button className={`nav-link ${page === "dashboard" ? "nav-active" : ""}`} onClick={() => setPage("dashboard")}><Activity size={18} /> Verbrauchsdaten</button>
-      <button className={`nav-link ${page === "invoices" ? "nav-active" : ""}`} onClick={() => setPage("invoices")}><FileText size={18} /> Abrechnungen</button>
+      <button className={`nav-link ${page === "dashboard" ? "nav-active" : ""}`} onClick={() => navigate("dashboard")}><Activity size={23} /> Verbrauchsdaten</button>
+      <button className={`nav-link ${page === "invoices" ? "nav-active" : ""}`} onClick={() => navigate("invoices")}><FileText size={23} /> Abrechnungen</button>
       {user.role === "admin" && <>
         <div className="nav-caption mt-8">VERWALTUNG</div>
-        <button className={`nav-link ${page === "meters" ? "nav-active" : ""}`} onClick={() => setPage("meters")}><Gauge size={18} /> Zähler</button>
-        <button className={`nav-link ${page === "rental-objects" ? "nav-active" : ""}`} onClick={() => setPage("rental-objects")}><Building2 size={18} /> Mietobjekte</button>
-        <button className={`nav-link ${page === "renters" ? "nav-active" : ""}`} onClick={() => setPage("renters")}><Users size={18} /> Mieter</button>
-        <button className={`nav-link ${page === "users" ? "nav-active" : ""}`} onClick={() => setPage("users")}><Users size={18} /> Benutzer</button>
-        <button className={`nav-link ${page === "settings" ? "nav-active" : ""}`} onClick={() => setPage("settings")}><Settings2 size={18} /> Einstellungen</button>
+        <button className={`nav-link ${page === "meters" ? "nav-active" : ""}`} onClick={() => navigate("meters")}><Gauge size={23} /> Zähler</button>
+        <button className={`nav-link ${page === "rental-objects" ? "nav-active" : ""}`} onClick={() => navigate("rental-objects")}><Building2 size={23} /> Mietobjekte</button>
+        <button className={`nav-link ${page === "renters" ? "nav-active" : ""}`} onClick={() => navigate("renters")}><Users size={23} /> Mieter</button>
+        <button className={`nav-link ${page === "users" ? "nav-active" : ""}`} onClick={() => navigate("users")}><Users size={23} /> Benutzer</button>
+        <button className={`nav-link ${page === "settings" ? "nav-active" : ""}`} onClick={() => navigate("settings")}><Settings2 size={23} /> Einstellungen</button>
       </>}
       <div className="sidebar-bottom">
-        <div className="help-card"><CircleHelp size={18} /><span>Ihre Daten werden regelmäßig von den konfigurierten Zählern abgefragt.</span></div>
+        <div className="help-card"><CircleHelp size={23} /><span>Ihre Daten werden regelmäßig von den konfigurierten Zählern abgefragt.</span></div>
         <div className="copyright">© 2026 by B. Prins-Wißgott</div>
       </div>
     </aside>
+    {menuOpen && <button type="button" className="nav-backdrop" aria-label="Menü schließen" onClick={() => setMenuOpen(false)} />}
     <main className="main-area">
       <header className="topbar">
+        <button type="button" className="icon-button mobile-menu" aria-label="Menü öffnen" aria-controls="main-navigation" aria-expanded={menuOpen} onClick={() => setMenuOpen(true)}><Menu size={31} /></button>
         <div className="breadcrumb">VerbrauchsWerk <span>/</span> {pageTitles[page] || "Verbrauchsdaten"}</div>
-        <button type="button" className="topbar-user topbar-logout" onClick={logout} title="Abmelden">
-          <span>{user.username}</span><div className="avatar">{user.username.slice(0, 1).toUpperCase()}</div><LogOut size={16} />
-        </button>
+        <div className="topbar-actions">
+          <button type="button" className="topbar-user topbar-profile" onClick={() => navigate("profile")} title="Mein Konto">
+            <span>{user.username}</span><div className="avatar">{user.username.slice(0, 1).toUpperCase()}</div>
+          </button>
+          <button type="button" className="icon-button topbar-logout" onClick={logout} title="Abmelden" aria-label="Abmelden"><LogOut size={20} /></button>
+        </div>
       </header>
       <section className="page-content">
-        {error && <div className="notice notice-error mb-5">{error}<button onClick={() => setError("")}><X size={15} /></button></div>}
+        {error && <div className="notice notice-error mb-5">{error}<button onClick={() => setError("")}><X size={20} /></button></div>}
         {page === "dashboard" && <Dashboard onError={setError} />}
         {page === "invoices" && <InvoiceManagement onError={setError} />}
         {page === "settings" && user.role === "admin" && <SettingsManagement onError={setError} onReset={(message) => {
@@ -170,7 +186,9 @@ function App() {
           setUser(null);
           setResetNotice(message);
           setPage("dashboard");
+          setMenuOpen(false);
         }} />}
+        {page === "profile" && <UserProfile user={user} />}
         {page === "meters" && <MeterManagement onError={setError} />}
         {page === "rental-objects" && <RentalObjectManagement onError={setError} />}
         {page === "renters" && <RenterManagement onError={setError} />}
@@ -231,7 +249,7 @@ function SearchableRenterSelect({ items, value, onChange }) {
         onChange={(event) => { setQuery(event.target.value); setOpen(true); setActiveIndex(0); }}
         onBlur={() => { setOpen(false); setQuery(selected?.name || ""); }}
         onKeyDown={handleKeyDown} />
-      <button type="button" className="searchable-select-toggle" tabIndex={-1} aria-label="Mieterauswahl öffnen" onMouseDown={(event) => event.preventDefault()} onClick={() => { setQuery(""); setOpen((current) => !current); setActiveIndex(0); }}><ChevronDown size={16} /></button>
+      <button type="button" className="searchable-select-toggle" tabIndex={-1} aria-label="Mieterauswahl öffnen" onMouseDown={(event) => event.preventDefault()} onClick={() => { setQuery(""); setOpen((current) => !current); setActiveIndex(0); }}><ChevronDown size={21} /></button>
     </div>
     {open && <div className="searchable-dropdown" role="listbox" onMouseDown={(event) => event.preventDefault()}>
       {current.length > 0 && <><div className="searchable-group-label">Mieter</div>{current.map(renderOption)}</>}
@@ -464,8 +482,8 @@ function Dashboard({ onError }) {
 
   return <>
     <div className="page-heading"><div><p className="eyebrow">ENERGIE IM BLICK</p><h1>Verbrauchsdaten</h1><p className="text-muted">Messwerte und Monatsverbrauch des ausgewählten Mieters oder Mietobjekts.</p></div>
-      <button className="button button-secondary" onClick={refresh} disabled={loading}><RefreshCw size={16} className={loading ? "animate-spin" : ""} /> Aktualisieren</button></div>
-    {!available.length && !renterItems.length && !loading ? <div className="empty-state"><div className="empty-icon"><Building2 /></div><h2>Noch kein Mietobjekt oder Mieter zugeordnet</h2><p>Bitte wenden Sie sich an die Administration.</p></div> : <>
+      <button className="button button-secondary" onClick={refresh} disabled={loading}><RefreshCw size={21} className={loading ? "animate-spin" : ""} /> Aktualisieren</button></div>
+    {!available.length && !renterItems.length && !loading ? <div className="empty-state"><div className="empty-icon"><Building2 size={31} /></div><h2>Noch kein Mietobjekt oder Mieter zugeordnet</h2><p>Bitte wenden Sie sich an die Administration.</p></div> : <>
       <div className="dashboard-toolbar dashboard-filters">
         <SearchableRenterSelect items={renterItems} value={selectedRenterKey} onChange={changeRenter} />
         <label className="field-label compact-label">Mietobjekt<select value={selectedObjectKey} onChange={(event) => setSelectedObjectKey(event.target.value)}>
@@ -486,7 +504,7 @@ function Dashboard({ onError }) {
           <tbody>{monthNames.map((name, index) => <tr key={name}><td>{name}</td>{monthlyPoints.map((point) => {
             const value = point.values[index];
             return <td className="value-cell" key={point.point_id}>{value === null ? "—" : `${Number(value).toLocaleString("de-DE", { maximumFractionDigits: 3 })} ${point.unit}`}{value === null ? "" : point.reset[index] ? " *" : point.complete[index] ? "" : " ~"}</td>;
-          })}</tr>)}</tbody></table></div> : <div className="chart-placeholder"><Activity size={24} /><span>Keine Energie-Messpunkte (z. B. kWh) konfiguriert.</span></div>}
+          })}</tr>)}</tbody></table></div> : <div className="chart-placeholder"><Activity size={31} /><span>Keine Energie-Messpunkte (z. B. kWh) konfiguriert.</span></div>}
         <p className="field-help">— = kein ausreichender Vergleichsstand. ~ = unvollständiger Vergleich. * = Zählerstand wurde zurückgesetzt.</p>
       </div>
       <div className="panel chart-panel">
@@ -496,7 +514,7 @@ function Dashboard({ onError }) {
           <CartesianGrid stroke="#edf0f5" vertical={false} /><XAxis dataKey="label" tick={{ fill: "#8995a8", fontSize: 12 }} tickLine={false} axisLine={false} minTickGap={35} /><YAxis tick={{ fill: "#8995a8", fontSize: 12 }} tickLine={false} axisLine={false} width={48} />
           <Tooltip formatter={(value) => value === null || value === undefined ? "—" : Number(value).toLocaleString("de-DE", { maximumFractionDigits: 3 })} contentStyle={{ borderRadius: 12, border: "1px solid #e8edf3", boxShadow: "0 8px 24px #17243b12" }} /><Legend />
           {[...chart.pointNames].map(([key, name], index) => <Bar key={key} dataKey={key} name={name} fill={colors[index % colors.length]} radius={[3, 3, 0, 0]} maxBarSize={42} />)}
-        </BarChart></ResponsiveContainer></div> : <div className="chart-placeholder"><Activity size={24} /><span>{chartMode === "monthly" ? "Keine Monatswerte für das gewählte Jahr." : "Noch keine Energie-Messwerte in diesem Zeitraum."}</span></div>}
+        </BarChart></ResponsiveContainer></div> : <div className="chart-placeholder"><Activity size={31} /><span>{chartMode === "monthly" ? "Keine Monatswerte für das gewählte Jahr." : "Noch keine Energie-Messwerte in diesem Zeitraum."}</span></div>}
       </div>
       <div className="panel readings-panel">
         <div className="panel-heading"><div><h2>Letzte Messwerte</h2><p>Die zuletzt erfassten Werte je Zählerpunkt</p></div><span className="count-pill">{latestByPoint.length} Messpunkte</span></div>
@@ -607,10 +625,10 @@ function UserManagement({ onError }) {
   const adminCount = users.filter((item) => item.role === "admin").length;
 
   return <>
-    <div className="page-heading"><div><p className="eyebrow">ZUGRIFFSVERWALTUNG</p><h1>Benutzer</h1><p className="text-muted">Lesezugänge werden einem Mieter zugeordnet. Administratoren haben keine Mieterzuordnung.</p></div><span className="role-pill"><ShieldCheck size={15} /> Adminbereich</span></div>
+    <div className="page-heading"><div><p className="eyebrow">ZUGRIFFSVERWALTUNG</p><h1>Benutzer</h1><p className="text-muted">Lesezugänge werden einem Mieter zugeordnet. Administratoren haben keine Mieterzuordnung.</p></div><span className="role-pill"><ShieldCheck size={20} /> Adminbereich</span></div>
     <div className="user-admin-grid">
       <form className="panel create-user-panel" onSubmit={submit}>
-        <div className="panel-heading"><div><h2>{editingId ? "Benutzer bearbeiten" : "Neuen Benutzer anlegen"}</h2><p>Admin oder Lesezugang mit zugehörigem Mieter auswählen.</p></div><div className="panel-icon"><Plus size={18} /></div></div>
+        <div className="panel-heading"><div><h2>{editingId ? "Benutzer bearbeiten" : "Neuen Benutzer anlegen"}</h2><p>Admin oder Lesezugang mit zugehörigem Mieter auswählen.</p></div><div className="panel-icon"><Plus size={23} /></div></div>
         <label className="field-label">Benutzername<input required minLength={3} maxLength={64} pattern="[a-zA-Z0-9_.@-]+" autoComplete="username" value={form.username} onChange={(event) => update("username", event.target.value)} /></label>
         <label className="field-label mt-4">Passwort<input required={!editingId} type="password" minLength={12} maxLength={1024} autoComplete="new-password" value={form.password} onChange={(event) => update("password", event.target.value)} /><span className="field-help">Mindestens 12 Zeichen{editingId ? "; leer lassen für unverändert" : ""}</span></label>
         <label className="checkbox-field mt-4"><input type="checkbox" checked={form.is_admin} onChange={(event) => setForm((current) => ({ ...current, is_admin: event.target.checked, renter_id: event.target.checked ? "" : current.renter_id }))} /> Administrator</label>
@@ -623,7 +641,7 @@ function UserManagement({ onError }) {
           {notice && <p className={`notice notice-${noticeKind}`}>{notice}</p>}
           <div className="form-actions">
             {editingId && <button type="button" className="button button-secondary" onClick={reset}>Abbrechen</button>}
-            <button className="button button-primary" disabled={busy || (!form.is_admin && !form.renter_id)}><Plus size={16} /> {busy ? "Wird gespeichert…" : editingId ? "Änderungen speichern" : "Benutzer anlegen"}</button>
+            <button className="button button-primary" disabled={busy || (!form.is_admin && !form.renter_id)}><Plus size={21} /> {busy ? "Wird gespeichert…" : editingId ? "Änderungen speichern" : "Benutzer anlegen"}</button>
           </div>
         </div>
       </form>
@@ -635,8 +653,8 @@ function UserManagement({ onError }) {
             <div className="user-row-name">{item.username}<span>{item.renter ? `Mieter: ${item.renter}` : item.role === "admin" ? "Kein Mieter (Admin)" : "Kein Mieter zugeordnet"} · {item.is_active ? "Aktiv" : "Deaktiviert"}</span></div>
             <span className={`role-tag ${item.role === "admin" ? "role-admin" : ""}`}>{item.role === "admin" ? "Admin" : "Lesezugang"}</span>
             <div className="row-actions">
-              <button type="button" className="icon-button" aria-label={`Benutzer ${item.username} bearbeiten`} title="Bearbeiten" onClick={() => edit(item)}><Pencil size={16} /></button>
-              <button type="button" className="icon-button danger-button" aria-label={`Benutzer ${item.username} löschen`} title={item.role === "admin" && adminCount <= 1 ? "Der letzte Admin kann nicht gelöscht werden" : "Löschen"} disabled={item.role === "admin" && adminCount <= 1} onClick={() => remove(item)}><Trash2 size={16} /></button>
+              <button type="button" className="icon-button" aria-label={`Benutzer ${item.username} bearbeiten`} title="Bearbeiten" onClick={() => edit(item)}><Pencil size={21} /></button>
+              <button type="button" className="icon-button danger-button" aria-label={`Benutzer ${item.username} löschen`} title={item.role === "admin" && adminCount <= 1 ? "Der letzte Admin kann nicht gelöscht werden" : "Löschen"} disabled={item.role === "admin" && adminCount <= 1} onClick={() => remove(item)}><Trash2 size={21} /></button>
             </div>
           </div>)}
           {!users.length && <div className="table-empty">Noch keine Benutzer angelegt.</div>}

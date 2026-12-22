@@ -30,7 +30,9 @@ cp -a "$SCRIPT_DIR/backend" "$APP_DIR/"
 cp -a "$SCRIPT_DIR/frontend" "$APP_DIR/"
 install -d "$APP_DIR/config"
 cp -a "$SCRIPT_DIR/config/." "$APP_DIR/config/"
-chown -R root:root "$APP_DIR/backend" "$APP_DIR/frontend" "$APP_DIR/config"
+install -d "$APP_DIR/deploy"
+install -m 0755 "$SCRIPT_DIR/deploy/update-debian.sh" "$APP_DIR/deploy/update-debian.sh"
+chown -R root:root "$APP_DIR/backend" "$APP_DIR/frontend" "$APP_DIR/config" "$APP_DIR/deploy"
 
 python3 -m venv "$APP_DIR/venv"
 "$APP_DIR/venv/bin/pip" install --upgrade pip

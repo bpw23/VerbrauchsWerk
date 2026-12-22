@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import {
   Archive, ArchiveRestore, CalendarClock, ChevronDown, CircleAlert, ClipboardPlus,
-  Copy, ExternalLink, Pencil, Plus, RefreshCw, Trash2, X,
+  Copy, LineChart, Pencil, Plus, RefreshCw, Trash2, X,
 } from "lucide-react";
 import { api, dateTime } from "./api.js";
 import { Modal, Notice, PageHeading } from "./Management.jsx";
@@ -158,10 +158,10 @@ function PointEditor({ points, onChange, readingMode = "modbus" }) {
       <p>{isModbus ? "Modbus-Register und Skalierung je Messpunkt." : "Nur Name und Einheit je Messpunkt."}</p></div>
       <div className="point-editor-actions"><span className="count-pill">{points.length}</span>
         <button type="button" className="button button-secondary" aria-expanded={sectionOpen} onClick={() => setSectionOpen((current) => !current)}>
-          {sectionOpen ? "Einklappen" : "Aufklappen"}<ChevronDown size={15} className={sectionOpen ? "rotate-180" : ""} />
+          {sectionOpen ? "Einklappen" : "Aufklappen"}<ChevronDown size={20} className={sectionOpen ? "rotate-180" : ""} />
         </button></div></div>
     {sectionOpen && <>
-      <div className="point-editor-add"><button type="button" className="button button-secondary" onClick={addPoint}><Plus size={15} /> Punkt hinzufügen</button></div>
+      <div className="point-editor-add"><button type="button" className="button button-secondary" onClick={addPoint}><Plus size={20} /> Punkt hinzufügen</button></div>
       {points.map((point, index) => {
         const pointKey = point.id ?? index;
         const isOpen = openPoints.has(pointKey);
@@ -169,9 +169,9 @@ function PointEditor({ points, onChange, readingMode = "modbus" }) {
         return <div className="point-card" key={pointKey}>
           <div className="point-card-heading">
             <button type="button" className="point-card-toggle" aria-expanded={isOpen} onClick={() => togglePoint(pointKey)}>
-              <ChevronDown size={15} className={isOpen ? "rotate-180" : ""} /><strong>{point.name || `Messpunkt ${index + 1}`}</strong>
+              <ChevronDown size={20} className={isOpen ? "rotate-180" : ""} /><strong>{point.name || `Messpunkt ${index + 1}`}</strong>
             </button>
-            <button type="button" className="icon-button danger-button" aria-label="Messpunkt entfernen" title="Löschen" onClick={() => onChange(points.filter((_item, current) => current !== index))}><Trash2 size={16} /></button>
+            <button type="button" className="icon-button danger-button" aria-label="Messpunkt entfernen" title="Löschen" onClick={() => onChange(points.filter((_item, current) => current !== index))}><Trash2 size={21} /></button>
           </div>
           {isOpen && <div className="form-grid">
             <label className="field-label">Name<input required maxLength={160} value={point.name} onChange={(event) => updatePoint(index, "name", event.target.value)} /></label>
@@ -298,7 +298,7 @@ function ProfileManager({ onError }) {
         </button>)}
         {!definitions.length && <div className="table-empty">Noch keine Profile vorhanden.</div>}
       </div>}
-      <button type="button" className="button button-secondary w-full mt-4" onClick={() => { setSelectedKey(""); setForm(emptyProfile()); }}><Plus size={15} /> Neues Profil</button>
+      <button type="button" className="button button-secondary w-full mt-4" onClick={() => { setSelectedKey(""); setForm(emptyProfile()); }}><Plus size={20} /> Neues Profil</button>
     </div>
     <form className="panel management-form" onSubmit={save}>
       <div className="panel-heading"><div><h2>{selectedKey ? "Profil bearbeiten" : "Neues Profil"}</h2><p>Stammdaten, Netzwerkstandards und Messpunkte.</p></div></div>
@@ -317,8 +317,8 @@ function ProfileManager({ onError }) {
       </div>
       <PointEditor points={form.points} onChange={(points) => update("points", points)} />
       <div className="form-actions">
-        {selectedKey && <button type="button" className="icon-button danger-button" aria-label="Profil löschen" title="Löschen" onClick={remove} disabled={busy}><Trash2 size={16} /></button>}
-        <button className="button button-primary" disabled={busy}><RefreshCw size={15} className={busy ? "animate-spin" : ""} />{busy ? "Speichern…" : "Profil speichern"}</button>
+        {selectedKey && <button type="button" className="icon-button danger-button" aria-label="Profil löschen" title="Löschen" onClick={remove} disabled={busy}><Trash2 size={21} /></button>}
+        <button className="button button-primary" disabled={busy}><RefreshCw size={20} className={busy ? "animate-spin" : ""} />{busy ? "Speichern…" : "Profil speichern"}</button>
       </div>
       <Notice text={notice} kind={noticeKind} />
     </form>
@@ -378,7 +378,7 @@ function ManualReadingModal({ meter, onClose, onSaved }) {
     <div className="modal-card" role="dialog" aria-modal="true" aria-labelledby="manual-reading-title">
       <div className="panel-heading"><div><h2 id="manual-reading-title">Manuellen Messwert erfassen</h2>
         <p>{meter.name} · Zählernummer {meter.meter_number}</p></div>
-        <button type="button" className="icon-button" aria-label="Dialog schließen" onClick={onClose}><X size={18} /></button></div>
+        <button type="button" className="icon-button" aria-label="Dialog schließen" onClick={onClose}><X size={23} /></button></div>
       {points.length ? <form onSubmit={save}>
         <div className="form-grid">
           <label className="field-label">Messpunkt<select required autoFocus value={pointId} onChange={(event) => setPointId(event.target.value)}>
@@ -391,7 +391,7 @@ function ManualReadingModal({ meter, onClose, onSaved }) {
         </div>
         <Notice text={notice} kind={noticeKind} />
         <div className="form-actions"><button type="button" className="button button-secondary" onClick={onClose}>Abbrechen</button>
-          <button className="button button-primary" disabled={busy}><ClipboardPlus size={15} />{busy ? "Wird gespeichert…" : "Messwert speichern"}</button></div>
+          <button className="button button-primary" disabled={busy}><ClipboardPlus size={20} />{busy ? "Wird gespeichert…" : "Messwert speichern"}</button></div>
       </form> : <>
         <p className="field-help">Dieser Zähler hat keine gespeicherten Messpunkte. Bearbeite den Zähler und füge zuerst einen Messpunkt hinzu.</p>
         <div className="form-actions"><button type="button" className="button button-secondary" onClick={onClose}>Schließen</button></div>
@@ -400,9 +400,9 @@ function ManualReadingModal({ meter, onClose, onSaved }) {
   </div>;
 }
 
-function MeterFilter({ meters, value, onChange }) {
+function MeterFilter({ meters, value, onChange, decommissioned = false }) {
   const options = [
-    { key: "all", label: "Alle aktiven Zähler" },
+    { key: "all", label: decommissioned ? "Alle ausgebauten Zähler" : "Alle aktiven Zähler" },
     ...meters.map((item) => ({ key: String(item.id), label: `${item.meter_number} · ${item.name}` })),
   ];
   const selected = options.find((option) => option.key === value) || options[0];
@@ -443,7 +443,7 @@ function MeterFilter({ meters, value, onChange }) {
         onChange={(event) => { setQuery(event.target.value); setOpen(true); setActiveIndex(0); }}
         onBlur={() => { setOpen(false); setQuery(selected.label); }}
         onKeyDown={handleKeyDown} />
-      <button type="button" className="searchable-select-toggle" tabIndex={-1} aria-label="Zählerfilter öffnen" onMouseDown={(event) => event.preventDefault()} onClick={() => { setQuery(""); setOpen((current) => !current); setActiveIndex(0); }}><ChevronDown size={16} /></button>
+      <button type="button" className="searchable-select-toggle" tabIndex={-1} aria-label="Zählerfilter öffnen" onMouseDown={(event) => event.preventDefault()} onClick={() => { setQuery(""); setOpen((current) => !current); setActiveIndex(0); }}><ChevronDown size={21} /></button>
     </div>
     {open && <div className="searchable-dropdown" role="listbox" onMouseDown={(event) => event.preventDefault()}>
       {filtered.map((option, index) => <button type="button" role="option" aria-selected={option.key === value} className={`searchable-option ${index === activeIndex ? "active" : ""}`} key={option.key} onClick={() => choose(option)}>{option.label}</button>)}
@@ -460,6 +460,7 @@ function MeterManager({ onError }) {
   const [editingId, setEditingId] = useState(null);
   const [formOpen, setFormOpen] = useState(false);
   const [meterFilter, setMeterFilter] = useState("all");
+  const [meterStatus, setMeterStatus] = useState("active");
   const [statusBusyId, setStatusBusyId] = useState(null);
   const [readingMeter, setReadingMeter] = useState(null);
   const [valuesMeter, setValuesMeter] = useState(null);
@@ -487,12 +488,18 @@ function MeterManager({ onError }) {
 
   const activeMeters = meters.filter((item) => !item.is_decommissioned);
   const decommissionedMeters = meters.filter((item) => item.is_decommissioned);
+  const statusMeters = meterStatus === "active" ? activeMeters : decommissionedMeters;
   const visibleMeters = meterFilter === "all"
-    ? activeMeters
-    : activeMeters.filter((item) => String(item.id) === meterFilter);
+    ? statusMeters
+    : statusMeters.filter((item) => String(item.id) === meterFilter);
 
   function update(field, value) {
     setForm((current) => ({ ...current, [field]: value }));
+  }
+
+  function changeMeterStatus(status) {
+    setMeterStatus(status);
+    setMeterFilter("all");
   }
 
   function reset() {
@@ -654,16 +661,16 @@ function MeterManager({ onError }) {
     }
   }
 
-  function valuesLink(item) {
-    return <button type="button" className="meter-values-link" onClick={() => setValuesMeter(item)}><ExternalLink size={14} /> Zählerwerte</button>;
+  function valuesButton(item) {
+    return <button type="button" className="icon-button" aria-label="Zählerwerte anzeigen" title="Zählerwerte" onClick={() => setValuesMeter(item)}><LineChart size={21} /></button>;
   }
 
   function listMain(item, decommissioned = false) {
     const connection = item.reading_mode === "manual" ? "Ablesezähler" : `Modbus · ${item.host}:${item.port} · Adresse ${item.unit_id}`;
     return <div className="meter-list-main">
-      <div className="meter-list-title"><MeterKindIcon kind={item.kind} /><strong>{item.name}</strong><span className="meter-list-number">Nr. {item.meter_number || "—"}</span>{valuesLink(item)}</div>
+      <div className="meter-list-title"><MeterKindIcon kind={item.kind} /><div className="meter-list-identity"><strong>{item.name}</strong><span className="meter-list-number">Nr. {item.meter_number || "—"}</span></div></div>
       <div className="meter-list-meta"><span>{item.renter || "Kein Mieter"} · {item.rental_object || "Nicht zugeordnet"}</span><span>{decommissioned ? `Ausgebaut: ${item.decommissioned_at ? dateTime(item.decommissioned_at) : "—"}` : connection}</span><span>{item.reading_mode === "modbus" ? `Intervall: ${item.interval_minutes} min` : "Manuelle Erfassung"}</span></div>
-      <div className="meter-list-dates"><span>Installation: {item.installation_date || "—"}</span><span>Tauschfrist: {item.replacement_date || "—"}</span>{item.is_expired && !decommissioned && <span className="meter-expired-badge"><CircleAlert size={15} /><CalendarClock size={15} /> Tauschdatum erreicht</span>}</div>
+      <div className="meter-list-dates"><span>Installation: {item.installation_date || "—"}</span><span>Tauschfrist: {item.replacement_date || "—"}</span>{item.is_expired && !decommissioned && <span className="meter-expired-badge"><CircleAlert size={20} /><CalendarClock size={20} /> Tauschdatum erreicht</span>}</div>
     </div>;
   }
 
@@ -704,40 +711,39 @@ function MeterManager({ onError }) {
       <p className="field-help">Entfernte Messpunkte werden beim Speichern gelöscht. Bestehende Messwerte eines entfernten Punktes werden ebenfalls entfernt.</p>
       <div className="form-actions">
         {editingId && <button type="button" className="button button-secondary" onClick={reset}>Abbrechen</button>}
-        <button className="button button-primary" disabled={busy}><RefreshCw size={15} className={busy ? "animate-spin" : ""} />{busy ? "Speichern…" : editingId ? "Änderungen speichern" : "Zähler anlegen"}</button>
+        <button className="button button-primary" disabled={busy}><RefreshCw size={20} className={busy ? "animate-spin" : ""} />{busy ? "Speichern…" : editingId ? "Änderungen speichern" : "Zähler anlegen"}</button>
       </div>
       <Notice text={notice} kind={noticeKind} />
     </form></Modal>}
     <div className="panel management-list-panel meter-list-panel">
-      <div className="meter-filter-row"><MeterFilter meters={activeMeters} value={meterFilter} onChange={setMeterFilter} /></div>
-      <div className="panel-heading"><div><h2>Vorhandene Zähler</h2><p>Aktive Zähler, Eichfristen und manuelle Messwerterfassung.</p></div><div className="heading-actions"><span className="count-pill">{visibleMeters.length}</span><button type="button" className="button button-primary" onClick={openCreate}><Plus size={16} /> Neuer Zähler</button></div></div>
-      {loading ? <div className="table-empty">Zähler werden geladen…</div> : <div className="management-list">
-        {visibleMeters.map((item) => <div className="management-row" key={item.id}>
-          {listMain(item)}
-          <div className="row-actions">
-            {item.reading_mode === "manual" && <button type="button" className="icon-button" aria-label="Manuellen Messwert erfassen" title="Messwert erfassen" onClick={() => setReadingMeter(item)}><ClipboardPlus size={16} /></button>}
-            <button type="button" className="icon-button" aria-label="Zähler als ausgebaut markieren" title="Als ausgebaut markieren" disabled={statusBusyId === item.id} onClick={() => setDecommissioned(item, true)}><Archive size={16} /></button>
-            <button type="button" className="icon-button" aria-label="Zähler kopieren" title="Kopieren" onClick={() => copyMeter(item)}><Copy size={16} /></button>
-            <button type="button" className="icon-button" aria-label="Zähler bearbeiten" title="Bearbeiten" onClick={() => edit(item)}><Pencil size={16} /></button>
-            <button type="button" className="icon-button danger-button" aria-label="Zähler löschen" title="Löschen" onClick={() => remove(item)}><Trash2 size={16} /></button>
-          </div>
-        </div>)}
-        {!visibleMeters.length && <div className="table-empty">{activeMeters.length ? "Kein Zähler entspricht dem Filter." : "Noch keine aktiven Zähler angelegt."}</div>}
-      </div>}
-      <div className="decommissioned-section">
-        <div className="panel-heading"><div><h2>Ausgemusterte Zähler</h2><p>Ausgebaute Zähler und ihre Messwerte bleiben erhalten.</p></div><span className="count-pill">{decommissionedMeters.length}</span></div>
-        <div className="management-list">
-          {decommissionedMeters.map((item) => <div className="management-row" key={item.id}>
-            {listMain(item, true)}
-            <div className="row-actions">
-              <button type="button" className="icon-button" aria-label="Zähler wieder aktivieren" title="Wieder aktivieren" disabled={statusBusyId === item.id} onClick={() => setDecommissioned(item, false)}><ArchiveRestore size={16} /></button>
-              <button type="button" className="icon-button" aria-label="Ausgemusterten Zähler bearbeiten" title="Bearbeiten" onClick={() => edit(item)}><Pencil size={16} /></button>
-              <button type="button" className="icon-button danger-button" aria-label="Ausgemusterten Zähler löschen" title="Löschen" onClick={() => remove(item)}><Trash2 size={16} /></button>
-            </div>
-          </div>)}
-          {!decommissionedMeters.length && <div className="table-empty">Keine ausgemusterten Zähler.</div>}
+      <div className="meter-filter-row">
+        <MeterFilter meters={statusMeters} value={meterFilter} onChange={setMeterFilter} decommissioned={meterStatus === "decommissioned"} />
+        <div className="tab-bar meter-status-switch" aria-label="Zählerstatus">
+          <button type="button" className={meterStatus === "active" ? "tab-active" : ""} onClick={() => changeMeterStatus("active")}>Aktive</button>
+          <button type="button" className={meterStatus === "decommissioned" ? "tab-active" : ""} onClick={() => changeMeterStatus("decommissioned")}>Ausgebaut</button>
         </div>
       </div>
+      <div className="panel-heading"><div><h2>{meterStatus === "active" ? "Vorhandene Zähler" : "Ausgemusterte Zähler"}</h2><p>{meterStatus === "active" ? "Aktive Zähler, Eichfristen und manuelle Messwerterfassung." : "Ausgebaute Zähler und ihre Messwerte bleiben erhalten."}</p></div><div className="heading-actions"><span className="count-pill">{visibleMeters.length}</span><button type="button" className="button button-primary" onClick={openCreate}><Plus size={21} /> Neuer Zähler</button></div></div>
+      {loading ? <div className="table-empty">Zähler werden geladen…</div> : <div className="management-list">
+        {visibleMeters.map((item) => <div className="management-row" key={item.id}>
+          {listMain(item, meterStatus === "decommissioned")}
+          <div className="row-actions">
+            {valuesButton(item)}
+            {meterStatus === "decommissioned" ? <>
+              <button type="button" className="icon-button" aria-label="Zähler wieder aktivieren" title="Wieder aktivieren" disabled={statusBusyId === item.id} onClick={() => setDecommissioned(item, false)}><ArchiveRestore size={21} /></button>
+              <button type="button" className="icon-button" aria-label="Ausgemusterten Zähler bearbeiten" title="Bearbeiten" onClick={() => edit(item)}><Pencil size={21} /></button>
+              <button type="button" className="icon-button danger-button" aria-label="Ausgemusterten Zähler löschen" title="Löschen" onClick={() => remove(item)}><Trash2 size={21} /></button>
+            </> : <>
+              {item.reading_mode === "manual" && <button type="button" className="icon-button" aria-label="Manuellen Messwert erfassen" title="Messwert erfassen" onClick={() => setReadingMeter(item)}><ClipboardPlus size={21} /></button>}
+              <button type="button" className="icon-button" aria-label="Zähler als ausgebaut markieren" title="Als ausgebaut markieren" disabled={statusBusyId === item.id} onClick={() => setDecommissioned(item, true)}><Archive size={21} /></button>
+              <button type="button" className="icon-button" aria-label="Zähler kopieren" title="Kopieren" onClick={() => copyMeter(item)}><Copy size={21} /></button>
+              <button type="button" className="icon-button" aria-label="Zähler bearbeiten" title="Bearbeiten" onClick={() => edit(item)}><Pencil size={21} /></button>
+              <button type="button" className="icon-button danger-button" aria-label="Zähler löschen" title="Löschen" onClick={() => remove(item)}><Trash2 size={21} /></button>
+            </>}
+          </div>
+        </div>)}
+        {!visibleMeters.length && <div className="table-empty">{statusMeters.length ? "Kein Zähler entspricht dem Filter." : meterStatus === "active" ? "Noch keine aktiven Zähler angelegt." : "Keine ausgemusterten Zähler."}</div>}
+      </div>}
       {!formOpen && <Notice text={notice} kind={noticeKind} />}
     </div>
     </div>

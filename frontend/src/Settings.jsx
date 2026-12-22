@@ -85,7 +85,7 @@ export function SettingsManagement({ onError, onReset }) {
       description="Zentrale Angaben für die VerbrauchsWerk-Verwaltung." />
     <form className="panel invoice-settings settings-panel" onSubmit={save}>
       <div className="panel-heading"><div><h2>Absenderadresse</h2>
-        <p>Diese Adresse erscheint auf allen neu erzeugten Abrechnungen.</p></div><Settings2 size={18} /></div>
+        <p>Diese Adresse erscheint auf allen neu erzeugten Abrechnungen.</p></div><Settings2 size={23} /></div>
       {loading ? <div className="table-empty">Einstellungen werden geladen…</div> : <div className="form-grid">
         <label className="field-label">Name<input required maxLength={160} value={settings.issuer_name} onChange={(event) => update("issuer_name", event.target.value)} /></label>
         <label className="field-label">Straße<input maxLength={255} value={settings.issuer_street} onChange={(event) => update("issuer_street", event.target.value)} /></label>
@@ -99,9 +99,9 @@ export function SettingsManagement({ onError, onReset }) {
     </form>
     <section className="panel danger-zone">
       <div className="panel-heading"><div><h2>Datenbank löschen</h2>
-        <p>Setzt das gesamte Programm zurück. Vorher wird automatisch eine datierte Sicherungskopie erstellt.</p></div><Trash2 size={18} /></div>
+        <p>Setzt das gesamte Programm zurück. Vorher wird automatisch eine datierte Sicherungskopie erstellt.</p></div><Trash2 size={23} /></div>
       <p className="field-help">Alle Daten werden gelöscht. Nach dem Reset muss ein neuer Administrator angelegt werden, bevor die Anwendung wieder nutzbar ist.</p>
-      <div className="form-actions"><button type="button" className="button button-danger" disabled={resetBusy} onClick={resetDatabase}><Trash2 size={16} />{resetBusy ? "Datenbank wird gelöscht…" : "Datenbank löschen"}</button></div>
+      <div className="form-actions"><button type="button" className="button button-danger" disabled={resetBusy} onClick={resetDatabase}><Trash2 size={21} />{resetBusy ? "Datenbank wird gelöscht…" : "Datenbank löschen"}</button></div>
     </section>
   </>;
 }
