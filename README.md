@@ -162,6 +162,12 @@ Anwendungsdaten liegen unter `/var/lib/mieterstrom`, Einstellungen unter
 Nginx zusätzlich mit TLS (z. B. Let's Encrypt) konfigurieren und die
 Anwendung nicht unverschlüsselt über ein öffentliches Netz betreiben.
 
+Die Anwendungsversion steht in `version.txt` im Repository und wird bei der
+Installation sowie beim Update mitinstalliert. Das Backend liest diese Datei;
+`APP_VERSION` in der Umgebung hat Vorrang. Das Updateskript verwendet `git fetch`
+und `git archive FETCH_HEAD`, ohne den Produktiv-Checkout mit `git pull` zu
+verändern. Dadurch bleiben lokale und untracked Dateien erhalten.
+
 Der Live-Kamerastream im Browser benötigt HTTPS oder localhost. Bei einem Aufruf
 über HTTP wird stattdessen der native Kamera- oder Dateidialog verwendet; das
 aufgenommene Bild wird lokal im Browser dekodiert und nicht hochgeladen. Für eine

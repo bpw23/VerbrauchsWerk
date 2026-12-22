@@ -1,4 +1,6 @@
+import os
 from io import BytesIO
+from pathlib import Path
 from xml.sax.saxutils import escape
 
 from reportlab.lib import colors
@@ -8,7 +10,18 @@ from reportlab.lib.units import mm
 from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
 
-APP_VERSION = "0.1.0"
+def _load_app_version() -> str:
+    configured = os.getenv("APP_VERSION", "").strip()
+    if configured:
+        return configured
+    version_file = Path(__file__).resolve().parents[2] / "version.txt"
+    try:
+        return version_file.read_text(encoding="utf-8").splitlines()[0].strip() or "0.1.0"
+    except (OSError, IndexError):
+        return "0.1.0"
+
+
+APP_VERSION = _load_app_version()
 GITHUB_PROJECT_URL = "https://github.com/bpw23/mieterstrom"
 
 

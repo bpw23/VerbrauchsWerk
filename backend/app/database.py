@@ -62,6 +62,8 @@ def initialize_database() -> None:
                 "smtp_use_tls": "BOOLEAN",
                 "smtp_use_ssl": "BOOLEAN",
                 "smtp_from": "VARCHAR(255)",
+                "email_greeting": "VARCHAR(255)",
+                "email_name": "VARCHAR(255)",
             }
             for name, definition in settings_column_definitions.items():
                 if name not in settings_columns:

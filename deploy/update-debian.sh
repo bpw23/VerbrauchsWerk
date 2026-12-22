@@ -60,8 +60,9 @@ else
   fi
 fi
 
-box "Updating source code from $REPO_DIR ..."
-git -C "$REPO_DIR" pull --ff-only
+box "Fetching source code from $REPO_DIR ..."
+# Fetch only; never merge into a productive checkout with local changes.
+git -C "$REPO_DIR" fetch origin main
 
 box "Update all side packages (Python and npm dependencies)? [y/N]"
 read -r UPDATE_PACKAGES
@@ -83,8 +84,11 @@ else
   box "Python dependencies will not be updated."
 fi
 
-# Copy only versioned app files, no node_modules or local build artifacts.
-git -C "$REPO_DIR" archive HEAD backend frontend config deploy | tar -x -C "$APP_DIR"
+# Copy only versioned app files from the fetched commit, without touching the worktree.
+git -C "$REPO_DIR" archive FETCH_HEAD backend frontend config deploy | tar -x -C "$APP_DIR"
+if git -C "$REPO_DIR" cat-file -e FETCH_HEAD:version.txt 2>/dev/null; then
+  git -C "$REPO_DIR" show FETCH_HEAD:version.txt > "$APP_DIR/version.txt"
+fi
 install -d "$APP_DIR/config"
 chown -R root:root "$APP_DIR/backend" "$APP_DIR/frontend" "$APP_DIR/config" "$APP_DIR/deploy"
 

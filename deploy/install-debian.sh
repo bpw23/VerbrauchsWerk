@@ -55,6 +55,9 @@ install -d "$APP_DIR" "$WEB_DIR"
 
 cp -a "$SCRIPT_DIR/backend" "$APP_DIR/"
 cp -a "$SCRIPT_DIR/frontend" "$APP_DIR/"
+if [[ -f "$SCRIPT_DIR/version.txt" ]]; then
+  install -m 0644 "$SCRIPT_DIR/version.txt" "$APP_DIR/version.txt"
+fi
 install -d "$APP_DIR/config"
 cp -a "$SCRIPT_DIR/config/." "$APP_DIR/config/"
 install -d "$APP_DIR/deploy"

@@ -199,6 +199,8 @@ class InvoiceSettings(Base):
     smtp_use_tls: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
     smtp_use_ssl: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
     smtp_from: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    email_greeting: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    email_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
 
 
 class Invoice(Base):

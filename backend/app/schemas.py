@@ -350,6 +350,8 @@ class InvoiceSettingsInput(BaseModel):
     smtp_use_tls: bool | None = None
     smtp_use_ssl: bool | None = None
     smtp_from: str | None = Field(default=None, max_length=255)
+    email_greeting: str | None = Field(default=None, max_length=255)
+    email_name: str | None = Field(default=None, max_length=255)
 
 
 class InvoiceGenerateInput(BaseModel):

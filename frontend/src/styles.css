@@ -355,8 +355,8 @@ td:first-child { align-items: center; color: #35465e; display: flex; gap: 8px; f
 .meter-test-info { background: #f7f9fb; border: 1px solid #e7ecf2; border-radius: 7px; margin-top: 14px; padding: 10px 12px; }
 .meter-test-info + .form-actions { margin-top: 10px; }
 .meter-number-line { align-items: center; display: flex; flex-wrap: wrap; gap: 8px; }
-.meter-expired-badge { align-items: center; color: #b45309; display: inline-flex; font-weight: 700; gap: 4px; }
-.meter-expired-badge svg { flex: 0 0 auto; }
+.meter-expired-badge { align-items: center; color: #b91c1c; display: inline-flex; font-weight: 700; gap: 4px; }
+.meter-expired-badge svg { color: #b91c1c; flex: 0 0 auto; }
 .meter-list-panel .row-actions { flex-wrap: wrap; justify-content: flex-end; }
 .management-layout.single-column { grid-template-columns: minmax(0, 1fr); }
 .modal-card-wide { max-width: 1040px; }
@@ -383,7 +383,7 @@ td:first-child { align-items: center; color: #35465e; display: flex; gap: 8px; f
 .meter-list-title > svg { color: #287d69; flex: 0 0 auto; }
 .meter-list-identity { min-width: 0; }
 .meter-list-title strong { color: #35465e; display: block; font-size: 13px; }
-.meter-list-number { color: #000; display: block; font-family: "SFMono-Regular", Consolas, "Liberation Mono", monospace; font-size: 13px; margin-top: 4px; white-space: nowrap; }
+.meter-list-number { color: #000; display: block; font-family: "Courier New", Courier, monospace; font-size: 14px; margin-top: 4px; white-space: nowrap; }
 .meter-list-meta { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
 .meter-list-meta span, .meter-list-dates > span { color: #8995a6; display: block; font-size: 11px; line-height: 1.45; }
 .meter-list-dates { background: #f7f9fb; border: 1px solid #e7ecf2; border-radius: 7px; display: flex; flex-direction: column; gap: 3px; padding: 7px 9px; }

@@ -66,7 +66,7 @@ export function LoggingManagement() {
 
   async function deleteSelectedMessage() {
     if (!selectedMessage) return;
-    if (!window.confirm("Alle Einträge der ausgewählten Meldung wirklich löschen?")) return;
+    if (!window.confirm("Alle Einträge, die diesen Textbaustein enthalten, wirklich löschen?")) return;
     setDeleteBusy(true);
     setDeleteNotice("");
     try {
@@ -74,7 +74,7 @@ export function LoggingManagement() {
       if (category !== "all") query.set("category", category);
       const result = await api(`/logs?${query.toString()}`, { method: "DELETE" });
       setDeleteNoticeKind("success");
-      setDeleteNotice(`${result.deleted} Einträge der ausgewählten Meldung wurden gelöscht.`);
+      setDeleteNotice(`${result.deleted} Einträge mit diesem Textbaustein wurden gelöscht.`);
       setSelectedMessage("");
       await load();
     } catch (reason) {
@@ -106,7 +106,8 @@ export function LoggingManagement() {
           <option value="">Meldung auswählen</option>
           {messageOptions.map((message) => <option value={message} key={message}>{message}</option>)}
         </select></label>
-        <button type="button" className="button button-danger" disabled={!selectedMessage || deleteBusy} onClick={deleteSelectedMessage}><Trash2 size={19} />{deleteBusy ? "Wird gelöscht…" : "Auswahl löschen"}</button>
+        <label className="field-label">Textbaustein<input value={selectedMessage} onChange={(event) => setSelectedMessage(event.target.value)} placeholder="z. B. Modbus Error: [Input/Output]" /></label>
+        <button type="button" className="button button-danger" disabled={!selectedMessage.trim() || deleteBusy} onClick={deleteSelectedMessage}><Trash2 size={19} />{deleteBusy ? "Wird gelöscht…" : "Passende Meldungen löschen"}</button>
       </div>}
       <Notice text={deleteNotice} kind={deleteNoticeKind} />
       {loading ? <div className="table-empty">Meldungen werden geladen…</div> : <div className="log-list">

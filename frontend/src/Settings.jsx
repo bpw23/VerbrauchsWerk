@@ -19,6 +19,8 @@ const emptySettings = {
   smtp_use_tls: false,
   smtp_use_ssl: false,
   smtp_from: "",
+  email_greeting: "Mit freundlichen Grüßen",
+  email_name: "VerbrauchsWerk",
 };
 
 const databaseLabels = {
@@ -186,6 +188,9 @@ export function SettingsManagement({ onError, onReset }) {
             <label className="checkbox-field settings-checkbox"><input type="checkbox" checked={settings.auto_yearly_invoices} onChange={(event) => update("auto_yearly_invoices", event.target.checked)} /> Jährliche Abrechnungen automatisch erstellen</label>
           </div>
           <p className="field-help">Monatsabrechnungen werden für den vorherigen Monat, Jahresabrechnungen für das vorige Jahr erzeugt.</p>
+          <div className="form-actions">
+            <button type="submit" className="button button-primary" disabled={busy}>{busy ? "Speichern…" : "Abrechnungseinstellungen speichern"}</button>
+          </div>
         </section>
 
         <section className="panel mail-settings-card">
@@ -197,6 +202,8 @@ export function SettingsManagement({ onError, onReset }) {
             <label className="field-label">SMTP-Port<input required type="number" min={1} max={65535} value={settings.smtp_port} onChange={(event) => update("smtp_port", Number(event.target.value))} /></label>
             <label className="field-label">SMTP-Benutzername<input maxLength={255} autoComplete="off" value={settings.smtp_username} onChange={(event) => update("smtp_username", event.target.value)} /></label>
             <label className="field-label">Absender-E-Mail<input type="email" maxLength={255} value={settings.smtp_from} onChange={(event) => update("smtp_from", event.target.value)} /></label>
+            <label className="field-label">Grußformel<input maxLength={255} value={settings.email_greeting} onChange={(event) => update("email_greeting", event.target.value)} /></label>
+            <label className="field-label">Name in E-Mail-Signatur<input maxLength={255} value={settings.email_name} onChange={(event) => update("email_name", event.target.value)} /></label>
             <label className="field-label">Verschlüsselung<select value={settings.smtp_use_ssl ? "ssl" : settings.smtp_use_tls ? "starttls" : "none"} onChange={(event) => {
               const mode = event.target.value;
               setSettings((current) => ({ ...current, smtp_use_tls: mode === "starttls", smtp_use_ssl: mode === "ssl" }));
@@ -212,13 +219,11 @@ export function SettingsManagement({ onError, onReset }) {
           </div>
           <div className="form-actions mail-settings-actions">
             <button type="button" className="button button-secondary" disabled={emailTestBusy || !settings.admin_email} onClick={testEmail}><Send size={19} />{emailTestBusy ? "Test wird gesendet…" : "E-Mail testen"}</button>
+            <button type="submit" className="button button-primary" disabled={busy}>{busy ? "Speichern…" : "Mail-Einstellungen speichern"}</button>
           </div>
           <Notice text={emailNotice} kind={emailNoticeKind} />
         </section>
 
-        <div className="form-actions settings-save-actions">
-          <button className="button button-primary" disabled={busy || loading}>{busy ? "Speichern…" : "Einstellungen speichern"}</button>
-        </div>
         <Notice text={notice} kind={noticeKind} />
       </>}
     </form>

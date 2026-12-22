@@ -649,7 +649,7 @@ def delete_logs(
 ):
     if category is not None and category not in LOG_CATEGORIES:
         raise HTTPException(status_code=400, detail="Unbekannte Log-Kategorie")
-    query = delete(LogEntry).where(LogEntry.message == message)
+    query = delete(LogEntry).where(LogEntry.message.contains(message, autoescape=True))
     if category is not None:
         query = query.where(LogEntry.category == category)
     result = db.execute(query)
@@ -1755,8 +1755,16 @@ def _invoice_settings_payload(item: InvoiceSettings) -> dict:
         "admin_email": item.admin_email or "",
         "auto_monthly_invoices": bool(item.auto_monthly_invoices),
         "auto_yearly_invoices": bool(item.auto_yearly_invoices),
+        "email_greeting": item.email_greeting or "Mit freundlichen Grüßen",
+        "email_name": item.email_name or "VerbrauchsWerk",
         **smtp_settings_payload(item),
     }
+
+
+def _email_signature(settings) -> str:
+    greeting = settings.email_greeting or "Mit freundlichen Grüßen"
+    name = settings.email_name or "VerbrauchsWerk"
+    return f"{greeting}\n{name}"
 
 
 @app.get("/api/invoice-settings")
@@ -1794,7 +1802,7 @@ def test_email_settings(
         send_email(
             recipient,
             "Test-E-Mail von VerbrauchsWerk",
-            "Diese Test-E-Mail bestätigt den SMTP-Versand von VerbrauchsWerk.\n\nVerbrauchsWerk",
+            f"Diese Test-E-Mail bestätigt den SMTP-Versand von VerbrauchsWerk.\n\n{_email_signature(data)}",
             from_email=data.issuer_email or data.smtp_from or None,
             config=data,
         )
@@ -2295,7 +2303,7 @@ def send_annual_backup_reminder(
         send_email(
             settings.admin_email,
             "Erinnerung: Datenbanksicherung von VerbrauchsWerk",
-            "Bitte erstellen Sie eine aktuelle Sicherungskopie der VerbrauchsWerk-Datenbank.\n\nVerbrauchsWerk",
+            f"Bitte erstellen Sie eine aktuelle Sicherungskopie der VerbrauchsWerk-Datenbank.\n\n{_email_signature(settings)}",
             from_email=settings.issuer_email or None,
             config=settings,
         )
@@ -2350,7 +2358,7 @@ def _send_invoice_email(db: Session, item: Invoice) -> dict:
         send_email(
             renter.email,
             f"Energieabrechnung {period}{item.year}",
-            f"Guten Tag {renter.first_name} {renter.last_name},\n\nanbei erhalten Sie Ihre Energieabrechnung.\n\nVerbrauchsWerk",
+            f"Guten Tag {renter.first_name} {renter.last_name},\n\nanbei erhalten Sie Ihre Energieabrechnung.\n\n{_email_signature(settings)}",
             from_email=settings.issuer_email or settings.admin_email or None,
             attachments=((item.filename, bytes(item.pdf_content), "application/pdf"),),
             config=settings,
