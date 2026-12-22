@@ -610,7 +610,7 @@ function MeterManager({ onError }) {
       kind: key ? kindForProfile(key, current.kind) : current.kind,
       port: profile?.config?.defaults?.port || current.port,
       unit_id: profile?.config?.defaults?.unit_id ?? current.unit_id,
-      points: !editingId && profile && current.points.length === 0
+      points: profile
         ? pointsWithoutIds(profile.config?.points || [])
         : current.points,
     }));
