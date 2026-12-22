@@ -7,6 +7,7 @@ from calendar import monthrange
 from contextlib import asynccontextmanager, contextmanager
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
+from urllib.parse import quote
 from urllib.request import Request, urlopen
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Response
@@ -20,7 +21,7 @@ from .auth import create_access_token, get_current_user, get_db, hash_password, 
 from .database import DATABASE_URL, SessionLocal, engine, initialize_database
 from .maintenance import _new_backup_path, _sqlite_path, backup_and_reset
 from .logstore import LOG_CATEGORIES, LOG_LEVELS, add_log, write_log
-from .mailer import send_email, smtp_configured
+from .mailer import send_email, smtp_configured, smtp_settings_payload
 from .models import (
     AppMetadata, Device, Invoice, InvoiceSettings, LogEntry, MeterDefinition, MeasurementPoint,
     Reading, RentalObject, Renter, Site, Tenant, User, utc_now,
@@ -1723,6 +1724,7 @@ def _invoice_settings_payload(item: InvoiceSettings) -> dict:
         "admin_email": item.admin_email or "",
         "auto_monthly_invoices": bool(item.auto_monthly_invoices),
         "auto_yearly_invoices": bool(item.auto_yearly_invoices),
+        **smtp_settings_payload(item),
     }
 
 
@@ -1741,7 +1743,7 @@ def update_invoice_settings(
     db: Session = Depends(get_db),
 ):
     item = _invoice_settings(db, create=True)
-    for key, value in data.model_dump().items():
+    for key, value in data.model_dump(exclude_unset=True).items():
         setattr(item, key, value)
     db.commit()
     db.refresh(item)
@@ -1772,6 +1774,15 @@ def _set_metadata(db: Session, key: str, value: str) -> None:
         item.value = value
 
 
+def _github_json(path: str):
+    request = Request(
+        f"https://api.github.com/repos/bpw23/mieterstrom{path}",
+        headers={"Accept": "application/vnd.github+json", "User-Agent": "VerbrauchsWerk"},
+    )
+    with urlopen(request, timeout=5) as response:
+        return json.load(response)
+
+
 def _software_update(db: Session, force: bool = False) -> dict:
     cached_raw = _metadata_text(db, "software_update_check")
     if not force and cached_raw:
@@ -1784,20 +1795,42 @@ def _software_update(db: Session, force: bool = False) -> dict:
             pass
 
     current_version = APP_VERSION.lstrip("v")
-    try:
-        request = Request(
-            "https://api.github.com/repos/bpw23/mieterstrom/releases/latest",
-            headers={"Accept": "application/vnd.github+json", "User-Agent": "VerbrauchsWerk"},
-        )
-        with urlopen(request, timeout=5) as response:
-            payload = json.load(response)
-        latest_version = str(payload.get("tag_name") or payload.get("name") or "").lstrip("v")
-        result = {
+    project_url = "https://github.com/bpw23/mieterstrom"
+
+    def version_result(latest_version: str, url: str) -> dict:
+        return {
             "available": bool(latest_version and latest_version != current_version),
             "current_version": current_version,
             "latest_version": latest_version or None,
-            "url": payload.get("html_url") or "https://github.com/bpw23/mieterstrom/releases",
+            "url": url,
         }
+
+    try:
+        releases = _github_json("/releases?per_page=1")
+        release = releases[0] if isinstance(releases, list) and releases else None
+        latest_version = str((release or {}).get("tag_name") or (release or {}).get("name") or "").lstrip("v")
+        if latest_version:
+            result = version_result(
+                latest_version,
+                (release or {}).get("html_url") or f"{project_url}/releases",
+            )
+        else:
+            tags = _github_json("/tags?per_page=1")
+            tag = tags[0] if isinstance(tags, list) and tags else None
+            tag_name = str((tag or {}).get("name") or "")
+            if tag_name:
+                result = version_result(
+                    tag_name.lstrip("v"),
+                    f"{project_url}/tree/{quote(tag_name, safe='')}",
+                )
+            else:
+                result = {
+                    "available": False,
+                    "current_version": current_version,
+                    "latest_version": None,
+                    "url": project_url,
+                    "error": "Keine Releases oder Tags vorhanden. Für den Update-Check wird ein Release oder Tag benötigt.",
+                }
     except Exception as exc:
         logger.warning("Software-Update-Prüfung fehlgeschlagen: %s", exc)
         result = {
@@ -2190,7 +2223,7 @@ def send_annual_backup_reminder(
 ) -> bool:
     settings = settings or _invoice_settings(db)
     now = now or utc_now()
-    if not settings.admin_email or not smtp_configured():
+    if not settings.admin_email or not smtp_configured(settings):
         return False
     last_sent = _metadata_datetime(db, "backup_reminder_last_sent")
     if last_sent and _utc(last_sent).year == now.year:
@@ -2204,6 +2237,7 @@ def send_annual_backup_reminder(
             "Erinnerung: Datenbanksicherung von VerbrauchsWerk",
             "Bitte erstellen Sie eine aktuelle Sicherungskopie der VerbrauchsWerk-Datenbank.\n\nVerbrauchsWerk",
             from_email=settings.issuer_email or None,
+            config=settings,
         )
     except Exception as exc:
         _set_metadata(db, "backup_reminder_last_attempt", now.isoformat())
@@ -2259,6 +2293,7 @@ def _send_invoice_email(db: Session, item: Invoice) -> dict:
             f"Guten Tag {renter.first_name} {renter.last_name},\n\nanbei erhalten Sie Ihre Energieabrechnung.\n\nVerbrauchsWerk",
             from_email=settings.issuer_email or settings.admin_email or None,
             attachments=((item.filename, bytes(item.pdf_content), "application/pdf"),),
+            config=settings,
         )
     except Exception as exc:
         _log_event(db, "user", f"E-Mail-Versand der Abrechnung {item.id} an {renter.email} fehlgeschlagen: {exc}", level="error", source="email")

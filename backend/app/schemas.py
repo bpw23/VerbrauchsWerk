@@ -344,6 +344,12 @@ class InvoiceSettingsInput(BaseModel):
     admin_email: str = Field(default="", max_length=255)
     auto_monthly_invoices: bool = False
     auto_yearly_invoices: bool = False
+    smtp_host: str | None = Field(default=None, max_length=255)
+    smtp_port: int | None = Field(default=None, ge=1, le=65535)
+    smtp_username: str | None = Field(default=None, max_length=255)
+    smtp_use_tls: bool | None = None
+    smtp_use_ssl: bool | None = None
+    smtp_from: str | None = Field(default=None, max_length=255)
 
 
 class InvoiceGenerateInput(BaseModel):

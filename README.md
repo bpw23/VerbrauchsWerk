@@ -174,9 +174,11 @@ Zertifikatsprüfung erreichbar sein:
 sudo bash deploy/setup-https-debian.sh
 ```
 
-Für E-Mail-Versand werden `SMTP_HOST` und optional `SMTP_PORT`, `SMTP_USERNAME`,
-`SMTP_PASSWORD`, `SMTP_USE_TLS`, `SMTP_USE_SSL` und `SMTP_FROM` in der
-Systemumgebung des Backend-Dienstes konfiguriert. Zugangsdaten werden nicht im
+Die nicht geheimen SMTP-Felder (`SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`,
+`SMTP_USE_TLS`, `SMTP_USE_SSL` und `SMTP_FROM`) können unter **Einstellungen →
+SMTP-Server** gepflegt werden. Das Passwort wird ausschließlich über
+`SMTP_PASSWORD` in der Systemumgebung des Backend-Dienstes konfiguriert;
+`SMTP_TIMEOUT` ist dort ebenfalls optional. Zugangsdaten werden nicht im
 Repository gespeichert.
 
 ## Betriebshinweise und Grenzen

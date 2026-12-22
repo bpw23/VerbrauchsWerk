@@ -13,6 +13,12 @@ const emptySettings = {
   admin_email: "",
   auto_monthly_invoices: false,
   auto_yearly_invoices: false,
+  smtp_host: "",
+  smtp_port: 25,
+  smtp_username: "",
+  smtp_use_tls: false,
+  smtp_use_ssl: false,
+  smtp_from: "",
 };
 
 const databaseLabels = {
@@ -38,6 +44,8 @@ export function SettingsManagement({ onError, onReset }) {
   const [updateBusy, setUpdateBusy] = useState(false);
   const [notice, setNotice] = useState("");
   const [noticeKind, setNoticeKind] = useState("error");
+  const [databaseNotice, setDatabaseNotice] = useState("");
+  const [databaseNoticeKind, setDatabaseNoticeKind] = useState("error");
   const [resetBusy, setResetBusy] = useState(false);
 
   const load = useCallback(async () => {
@@ -80,15 +88,15 @@ export function SettingsManagement({ onError, onReset }) {
 
   async function downloadDatabase() {
     setDownloadBusy(true);
-    setNotice("");
+    setDatabaseNotice("");
     try {
       await downloadApiFile("/settings/database/download");
       setDatabase(await api("/settings/database"));
-      setNoticeKind("success");
-      setNotice("Der Datenbank-Download wurde gestartet und der Zeitpunkt gespeichert.");
+      setDatabaseNoticeKind("success");
+      setDatabaseNotice("Der Datenbank-Download wurde gestartet und der Zeitpunkt gespeichert.");
     } catch (reason) {
-      setNoticeKind("error");
-      setNotice(reason.message);
+      setDatabaseNoticeKind("error");
+      setDatabaseNotice(reason.message);
     } finally {
       setDownloadBusy(false);
     }
@@ -99,8 +107,7 @@ export function SettingsManagement({ onError, onReset }) {
     try {
       setUpdateInfo(await api("/settings/update?force=true"));
     } catch (reason) {
-      setNoticeKind("error");
-      setNotice(reason.message);
+      setUpdateInfo({ error: reason.message });
     } finally {
       setUpdateBusy(false);
     }
@@ -156,7 +163,20 @@ export function SettingsManagement({ onError, onReset }) {
         <label className="checkbox-field settings-checkbox"><input type="checkbox" checked={settings.auto_monthly_invoices} onChange={(event) => update("auto_monthly_invoices", event.target.checked)} /> Monatliche Abrechnungen automatisch erstellen</label>
         <label className="checkbox-field settings-checkbox"><input type="checkbox" checked={settings.auto_yearly_invoices} onChange={(event) => update("auto_yearly_invoices", event.target.checked)} /> Jährliche Abrechnungen automatisch erstellen</label>
       </div>
-      <p className="field-help">Monatsabrechnungen werden für den vorherigen Monat, Jahresabrechnungen für das vorige Jahr erzeugt. Für E-Mail-Versand muss SMTP_HOST auf dem Server konfiguriert sein.</p>
+      <div className="panel-heading settings-subheading"><div><h2>SMTP-Server</h2>
+        <p>Verbindung für Abrechnungs- und Backup-E-Mails.</p></div></div>
+      <div className="form-grid">
+        <label className="field-label">SMTP-Host<input maxLength={255} placeholder="smtp.example.com" value={settings.smtp_host} onChange={(event) => update("smtp_host", event.target.value)} /></label>
+        <label className="field-label">SMTP-Port<input required type="number" min={1} max={65535} value={settings.smtp_port} onChange={(event) => update("smtp_port", Number(event.target.value))} /></label>
+        <label className="field-label">SMTP-Benutzername<input maxLength={255} autoComplete="off" value={settings.smtp_username} onChange={(event) => update("smtp_username", event.target.value)} /></label>
+        <label className="field-label">Absender-E-Mail<input type="email" maxLength={255} value={settings.smtp_from} onChange={(event) => update("smtp_from", event.target.value)} /></label>
+        <label className="field-label">Verschlüsselung<select value={settings.smtp_use_ssl ? "ssl" : settings.smtp_use_tls ? "starttls" : "none"} onChange={(event) => {
+          const mode = event.target.value;
+          setSettings((current) => ({ ...current, smtp_use_tls: mode === "starttls", smtp_use_ssl: mode === "ssl" }));
+        }}><option value="none">Keine</option><option value="starttls">STARTTLS</option><option value="ssl">SSL/TLS</option></select></label>
+      </div>
+      <p className="field-help">Monatsabrechnungen werden für den vorherigen Monat, Jahresabrechnungen für das vorige Jahr erzeugt.</p>
+      <p className="field-help">Das SMTP-Passwort wird weiterhin über SMTP_PASSWORD in der Server-Umgebung konfiguriert und nicht in der App gespeichert.</p>
       <div className="form-actions"><button className="button button-primary" disabled={busy || loading}>{busy ? "Speichern…" : "Einstellungen speichern"}</button></div>
       <Notice text={notice} kind={noticeKind} />
     </form>
@@ -167,6 +187,7 @@ export function SettingsManagement({ onError, onReset }) {
           {Object.entries(databaseLabels).map(([key, label]) => <div className="mini-stat" key={key}><span>{label}</span><strong>{database.counts?.[key] || 0}</strong></div>)}
         </div>
         <p className="field-help">Dateigröße: {formatBytes(database.size_bytes)} · Letzter Download: {database.last_download ? dateTime(database.last_download) : "noch nicht heruntergeladen"}</p>
+        <Notice text={databaseNotice} kind={databaseNoticeKind} />
         <div className="form-actions"><button type="button" className="button button-secondary" disabled={downloadBusy} onClick={downloadDatabase}><Download size={20} />{downloadBusy ? "Download wird vorbereitet…" : "Datenbank herunterladen"}</button></div>
       </>}
     </section>

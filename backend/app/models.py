@@ -193,6 +193,12 @@ class InvoiceSettings(Base):
     admin_email: Mapped[str] = mapped_column(String(255), default="")
     auto_monthly_invoices: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     auto_yearly_invoices: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    smtp_host: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    smtp_port: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    smtp_username: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    smtp_use_tls: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    smtp_use_ssl: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    smtp_from: Mapped[str | None] = mapped_column(String(255), nullable=True)
 
 
 class Invoice(Base):

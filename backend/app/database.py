@@ -56,6 +56,12 @@ def initialize_database() -> None:
                 "admin_email": "VARCHAR(255) NOT NULL DEFAULT ''",
                 "auto_monthly_invoices": "BOOLEAN NOT NULL DEFAULT 0",
                 "auto_yearly_invoices": "BOOLEAN NOT NULL DEFAULT 0",
+                "smtp_host": "VARCHAR(255)",
+                "smtp_port": "INTEGER",
+                "smtp_username": "VARCHAR(255)",
+                "smtp_use_tls": "BOOLEAN",
+                "smtp_use_ssl": "BOOLEAN",
+                "smtp_from": "VARCHAR(255)",
             }
             for name, definition in settings_column_definitions.items():
                 if name not in settings_columns:
