@@ -37,6 +37,17 @@ def verify_password(password: str, stored_hash: str) -> bool:
     return password_hash.verify(password, stored_hash)
 
 
+def user_is_locked(user: User, now: datetime | None = None) -> bool:
+    if user.permanently_locked:
+        return True
+    if user.locked_until is None:
+        return False
+    locked_until = user.locked_until
+    if locked_until.tzinfo is None:
+        locked_until = locked_until.replace(tzinfo=timezone.utc)
+    return locked_until > (now or datetime.now(timezone.utc))
+
+
 def create_access_token(user: User) -> str:
     expires = datetime.now(timezone.utc) + timedelta(minutes=TOKEN_MINUTES)
     return jwt.encode({"sub": str(user.id), "role": user.role, "exp": expires}, SECRET_KEY, algorithm=ALGORITHM)
@@ -59,7 +70,7 @@ def get_current_user(
     except (JWTError, KeyError, TypeError, ValueError):
         raise unauthorized from None
     user = db.get(User, user_id)
-    if user is None or not user.is_active:
+    if user is None or not user.is_active or user_is_locked(user):
         raise unauthorized
     return user
 

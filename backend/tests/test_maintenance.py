@@ -1,5 +1,6 @@
 import os
 import sqlite3
+from pathlib import Path
 
 import pytest
 from fastapi import HTTPException
@@ -9,7 +10,7 @@ from sqlalchemy.orm import Session
 os.environ.setdefault("SECRET_KEY", "test-secret-key-with-at-least-32-characters")
 
 from app.database import Base
-from app.main import auth_status, setup_admin
+from app.main import auth_status, download_database, get_database_statistics, setup_admin
 from app.maintenance import backup_and_reset
 from app.models import AppMetadata, User
 from app.schemas import AdminSetupInput
@@ -60,4 +61,27 @@ def test_first_admin_setup_is_only_available_for_empty_database():
                 "username": "other-admin",
                 "password": "very-secret-password",
             }), session)
+    engine.dispose()
+
+
+def test_database_statistics_and_download(tmp_path, monkeypatch):
+    database_path = tmp_path / "download.db"
+    database_url = f"sqlite:///{database_path.as_posix()}"
+    engine = create_engine(database_url)
+    Base.metadata.create_all(engine)
+    with Session(engine) as session:
+        admin = User(username="admin", password_hash="hash", role="admin")
+        session.add(admin)
+        session.commit()
+        monkeypatch.setattr("app.main.DATABASE_URL", database_url)
+
+        statistics = get_database_statistics(admin, session)
+        assert statistics["counts"]["users"] == 1
+        assert statistics["last_download"] is None
+
+        response = download_database(admin, session)
+        assert response.media_type == "application/octet-stream"
+        assert session.get(AppMetadata, "database_last_download") is not None
+        assert get_database_statistics(admin, session)["last_download"] is not None
+        Path(response.path).unlink(missing_ok=True)
     engine.dispose()

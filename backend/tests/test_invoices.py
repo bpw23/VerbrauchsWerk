@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 os.environ.setdefault("SECRET_KEY", "test-secret-key-with-at-least-32-characters")
 
 from app.database import Base
+from app.invoicing import build_invoice_pdf
 from app.main import (
     create_invoice_pdf,
     download_invoice_pdf,
@@ -160,3 +161,27 @@ def test_invoice_list_is_sorted_by_year_and_month(db):
     assert [(item["year"], item["month"]) for item in listed] == [
         (2024, 2), (2024, 1), (2023, 12),
     ]
+
+
+def test_pdf_supports_multiple_objects_and_github_link():
+    pdf = build_invoice_pdf({
+        "title": "Testabrechnung",
+        "invoice_type": "monthly",
+        "renter": {},
+        "settings": {},
+        "rental_objects": ["Wohnung 1", "Wohnung 2"],
+        "period_label": "01.01.2024 – 31.12.2024",
+        "rows": [
+            {
+                "rental_object": "Wohnung 1", "device": "Zähler 1",
+                "meter_number": "1", "point": "Wirkenergie", "unit": "kWh", "value": 12.5,
+            },
+            {
+                "rental_object": "Wohnung 2", "device": "Zähler 2",
+                "meter_number": "2", "point": "Wirkenergie", "unit": "kWh", "value": 20,
+            },
+        ],
+    })
+
+    assert pdf.startswith(b"%PDF")
+    assert b"https://github.com/bpw23/mieterstrom" in pdf

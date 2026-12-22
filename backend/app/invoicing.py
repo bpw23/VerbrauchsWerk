@@ -9,6 +9,7 @@ from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, Tabl
 
 
 APP_VERSION = "0.1.0"
+GITHUB_PROJECT_URL = "https://github.com/bpw23/mieterstrom"
 
 
 MONTH_NAMES = [
@@ -59,6 +60,10 @@ def build_invoice_pdf(data: dict) -> bytes:
     cell_style = ParagraphStyle(
         "InvoiceCell", parent=small, fontSize=7, leading=9,
     )
+    object_style = ParagraphStyle(
+        "InvoiceObject", parent=small, fontSize=10, leading=12,
+        textColor=colors.HexColor("#1d2b42"),
+    )
     story = []
 
     settings = data.get("settings", {})
@@ -98,67 +103,100 @@ def build_invoice_pdf(data: dict) -> bytes:
         ("BOTTOMPADDING", (0, 0), (-1, -1), 0),
     ]))
     story.append(addresses)
-    if data.get("rental_objects"):
-        story.append(Paragraph(f"<b>Mietobjekte:</b> {_text(', '.join(data['rental_objects']))}", small))
-    if data.get("period_label"):
-        story.append(Paragraph(f"<b>Zeitraum:</b> {_text(data['period_label'])}", small))
     story.append(Spacer(1, 4 * mm))
 
     if data.get("header_text"):
         story.append(Paragraph(_text(data['header_text']), small))
         story.append(Spacer(1, 4 * mm))
 
-    headers = ["Mietobjekt", "Zähler / Nr.", "Messpunkt"]
+    rows = data.get("rows", [])
+    object_names = list(data.get("rental_objects") or [])
+    for row in rows:
+        object_name = row.get("rental_object", "")
+        if object_name and object_name not in object_names:
+            object_names.append(object_name)
+    if not object_names:
+        object_names = [""]
+
+    headers = ["Zähler / Nr.", "Messpunkt"]
     if yearly:
         headers.append("Monat")
     headers.extend(["Verbrauch", "Einheit", "Status"])
-    table_data = [headers]
-    rows = data.get("rows", [])
-    for row in rows:
-        values = [
-            row.get("rental_object", ""),
-            f"{row.get('device', '')} / {row.get('meter_number', '')}",
-            row.get("point", ""),
-        ]
-        if yearly:
-            values.append(MONTH_NAMES[row["month"] - 1])
-        values.extend([
-            _value_text(row.get("value")),
-            row.get("unit", ""),
-            _status_text(row),
-        ])
-        table_data.append([
-            Paragraph(_text(value), cell_style) if index < 3 else value
-            for index, value in enumerate(values)
-        ])
-    if not rows:
-        empty_row = ["Keine Verbrauchsdaten für den ausgewählten Zeitraum."] + [""] * (len(headers) - 1)
-        table_data.append(empty_row)
-
     if yearly:
-        widths = [25 * mm, 30 * mm, 35 * mm, 18 * mm, 20 * mm, 16 * mm, 36 * mm]
+        widths = [35 * mm, 45 * mm, 18 * mm, 22 * mm, 18 * mm, 42 * mm]
     else:
-        widths = [28 * mm, 32 * mm, 42 * mm, 21 * mm, 17 * mm, 25 * mm]
-    table = Table(table_data, colWidths=widths, repeatRows=1)
-    table.setStyle(TableStyle([
-        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#eaf4f0")),
-        ("TEXTCOLOR", (0, 0), (-1, 0), colors.HexColor("#287d69")),
-        ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
-        ("FONTNAME", (0, 1), (-1, -1), "Helvetica"),
-        ("FONTSIZE", (0, 0), (-1, -1), 7),
-        ("LEADING", (0, 0), (-1, -1), 9),
-        ("GRID", (0, 0), (-1, -1), 0.25, colors.HexColor("#dfe5ec")),
-        ("VALIGN", (0, 0), (-1, -1), "TOP"),
-        ("TOPPADDING", (0, 0), (-1, -1), 4),
-        ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
-    ]))
-    story.append(table)
+        widths = [38 * mm, 48 * mm, 30 * mm, 22 * mm, 42 * mm]
+
+    for object_name in object_names:
+        object_rows = [
+            row for row in rows
+            if not object_name or row.get("rental_object", "") == object_name
+        ]
+        if object_name:
+            story.append(Paragraph(f"<b>{_text(object_name)}</b>", object_style))
+            if data.get("period_label"):
+                story.append(Paragraph(f"<b>Mietzeitraum:</b> {_text(data['period_label'])}", small))
+        elif data.get("period_label"):
+            story.append(Paragraph(f"<b>Zeitraum:</b> {_text(data['period_label'])}", small))
+        story.append(Spacer(1, 2 * mm))
+
+        table_data = [headers]
+        for row in object_rows:
+            values = [
+                f"{row.get('device', '')} / {row.get('meter_number', '')}",
+                row.get("point", ""),
+            ]
+            if yearly:
+                values.append(MONTH_NAMES[row["month"] - 1])
+            values.extend([
+                _value_text(row.get("value")),
+                row.get("unit", ""),
+                _status_text(row),
+            ])
+            table_data.append([
+                Paragraph(_text(value), cell_style) if index < 2 else value
+                for index, value in enumerate(values)
+            ])
+        if not object_rows:
+            empty_row = ["Keine Verbrauchsdaten für den ausgewählten Zeitraum."] + [""] * (len(headers) - 1)
+            table_data.append(empty_row)
+
+        table = Table(table_data, colWidths=widths, repeatRows=1)
+        table.setStyle(TableStyle([
+            ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#eaf4f0")),
+            ("TEXTCOLOR", (0, 0), (-1, 0), colors.HexColor("#287d69")),
+            ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+            ("FONTNAME", (0, 1), (-1, -1), "Helvetica"),
+            ("FONTSIZE", (0, 0), (-1, -1), 7),
+            ("LEADING", (0, 0), (-1, -1), 9),
+            ("GRID", (0, 0), (-1, -1), 0.25, colors.HexColor("#dfe5ec")),
+            ("VALIGN", (0, 0), (-1, -1), "TOP"),
+            ("TOPPADDING", (0, 0), (-1, -1), 4),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+        ]))
+        story.append(table)
+        story.append(Spacer(1, 5 * mm))
 
     def draw_footer(canvas, doc):
         canvas.saveState()
         width, _height = doc.pagesize
         canvas.setFont("Helvetica", 7)
-        canvas.drawString(15 * mm, 7 * mm, f"VerbrauchsWerk Version {APP_VERSION} - © 2026 by BPW")
+        footer_x = 15 * mm
+        version_text = f"VerbrauchsWerk Version {APP_VERSION} - "
+        copyright_text = "© 2026 by BPW"
+        canvas.drawString(footer_x, 7 * mm, version_text)
+        copyright_x = footer_x + canvas.stringWidth(version_text, "Helvetica", 7)
+        canvas.drawString(copyright_x, 7 * mm, copyright_text)
+        canvas.linkURL(
+            GITHUB_PROJECT_URL,
+            (
+                copyright_x,
+                7 * mm,
+                copyright_x + canvas.stringWidth(copyright_text, "Helvetica", 7),
+                7 * mm + 7,
+            ),
+            relative=0,
+        )
         canvas.drawRightString(width - 15 * mm, 7 * mm, f"Seite {doc.page}")
         if data.get("footer_text"):
             footer = Paragraph(_text(data["footer_text"]), small)

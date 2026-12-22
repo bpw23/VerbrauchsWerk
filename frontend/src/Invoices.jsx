@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Download, FileText, RefreshCw } from "lucide-react";
+import { Download, FileText, Mail, RefreshCw } from "lucide-react";
 import { api, dateTime, downloadApiFile } from "./api.js";
 import { Notice, PageHeading } from "./Management.jsx";
 
@@ -20,6 +20,7 @@ export function InvoiceManagement({ onError, canCreate = true }) {
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [downloadingId, setDownloadingId] = useState(null);
+  const [sendingId, setSendingId] = useState(null);
   const [notice, setNotice] = useState("");
   const [noticeKind, setNoticeKind] = useState("error");
 
@@ -81,6 +82,21 @@ export function InvoiceManagement({ onError, canCreate = true }) {
     }
   }
 
+  async function sendEmail(item) {
+    setSendingId(item.id);
+    setNotice("");
+    try {
+      const result = await api(`/invoices/${item.id}/send`, { method: "POST" });
+      setNoticeKind("success");
+      setNotice(`Abrechnung wurde an ${result.recipient} gesendet.`);
+    } catch (reason) {
+      setNoticeKind("error");
+      setNotice(reason.message);
+    } finally {
+      setSendingId(null);
+    }
+  }
+
   const selectedRenter = renters.find((item) => String(item.id) === String(renterId));
 
   return <>
@@ -114,7 +130,10 @@ export function InvoiceManagement({ onError, canCreate = true }) {
         {loading ? <div className="table-empty">Abrechnungen werden geladen…</div> : <div className="management-list">
           {invoices.map((item) => <div className="management-row" key={item.id}>
             <div><strong>{item.renter_name}</strong><span>{item.invoice_type === "monthly" ? `${monthNames[item.month - 1]} ${item.year}` : `Jahr ${item.year}`} · {item.period_start || "—"} bis {item.period_end || "—"}</span><span>Erstellt: {dateTime(item.created_at)}</span></div>
-            <div className="row-actions"><button type="button" className="icon-button" aria-label="PDF herunterladen" title="Herunterladen" disabled={downloadingId === item.id} onClick={() => download(item)}><Download size={21} /></button></div>
+            <div className="row-actions">
+              {canCreate && <button type="button" className="icon-button" aria-label="Abrechnung per E-Mail senden" title="Per E-Mail senden" disabled={sendingId === item.id} onClick={() => sendEmail(item)}><Mail size={21} /></button>}
+              <button type="button" className="icon-button" aria-label="PDF herunterladen" title="Herunterladen" disabled={downloadingId === item.id} onClick={() => download(item)}><Download size={21} /></button>
+            </div>
           </div>)}
           {!invoices.length && <div className="table-empty">Noch keine Abrechnungen erzeugt.</div>}
         </div>}

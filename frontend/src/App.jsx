@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import appLogo from "./icon.png";
 import {
-  Activity, Building2, ChevronDown, CircleHelp, FileText, Gauge, LogOut, Pencil, Plus, RefreshCw,
+  Activity, Building2, ChevronDown, FileText, Gauge, LockOpen, LogOut, Pencil, Plus, RefreshCw,
   ShieldCheck, Trash2, Users, X, Settings2, Menu,
 } from "lucide-react";
 import {
@@ -17,6 +17,7 @@ import { LoggingManagement } from "./Logging.jsx";
 
 const colors = ["#287d69", "#e7a14b", "#6687d8", "#c66d82", "#8d72bd", "#54a5a2"];
 const monthNames = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"];
+const githubProjectUrl = "https://github.com/bpw23/mieterstrom";
 const pageTitles = {
   dashboard: "Verbrauchsdaten",
   invoices: "Abrechnungen",
@@ -96,8 +97,10 @@ function Login({ onLogin, resetNotice }) {
 
   return <main className="login-shell">
     <div className="login-card">
-      <img className="app-logo login-logo" src={appLogo} alt="VerbrauchsWerk Logo" />
-      <p className="eyebrow">VERBRAUCHSWERK PORTAL</p>
+      <div className="login-brand">
+        <img className="app-logo login-logo" src={appLogo} alt="VerbrauchsWerk Logo" />
+        <span className="login-portal-title">VerbrauchsWerk Portal</span>
+      </div>
       <h1>{setupRequired ? "Administrator einrichten." : "Schön, dass Sie da sind."}</h1>
       <p className="text-muted mt-2">{setupRequired
         ? "Die Datenbank ist leer. Legen Sie den ersten Administrator an, um VerbrauchsWerk zu verwenden."
@@ -116,7 +119,7 @@ function Login({ onLogin, resetNotice }) {
         <button className="button button-primary w-full" disabled={busy}>{busy ? "Anmeldung läuft…" : "Anmelden"}</button>
       </form>}
     </div>
-    <footer className="login-footer">© 2026 by B. Prins-Wißgott</footer>
+    <footer className="login-footer"><a href={githubProjectUrl} target="_blank" rel="noreferrer">© 2026 by B. Prins-Wißgott</a></footer>
   </main>;
 }
 
@@ -205,8 +208,7 @@ function App() {
         <button className={`nav-link ${page === "logging" ? "nav-active" : ""}`} onClick={() => navigate("logging")}><FileText size={23} /> Logging{unreadDataSourceErrors > 0 && <span className="nav-log-badge" title={`${unreadDataSourceErrors} neue Datenquellen-Fehler`}>{unreadDataSourceErrors > 99 ? "99+" : unreadDataSourceErrors}</span>}</button>
       </>}
       <div className="sidebar-bottom">
-        <div className="help-card"><CircleHelp size={23} /><span>Ihre Daten werden regelmäßig von den konfigurierten Zählern abgefragt.</span></div>
-        <div className="copyright">© 2026 by B. Prins-Wißgott</div>
+        <div className="copyright"><a href={githubProjectUrl} target="_blank" rel="noreferrer">© 2026 by B. Prins-Wißgott</a></div>
       </div>
     </aside>
     {menuOpen && <button type="button" className="nav-backdrop" aria-label="Menü schließen" onClick={() => setMenuOpen(false)} />}
@@ -649,6 +651,22 @@ function UserManagement({ onError }) {
     }
   }
 
+  async function unlock(item) {
+    setBusy(true);
+    setNotice("");
+    try {
+      await api(`/users/${item.id}/unlock`, { method: "POST" });
+      setNoticeKind("success");
+      setNotice(`Benutzer ${item.username} wurde freigeschaltet.`);
+      await load();
+    } catch (reason) {
+      setNoticeKind("error");
+      setNotice(reason.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function remove(item) {
     if (!window.confirm(`Benutzer „${item.username}“ wirklich löschen?`)) return;
     setBusy(true);
@@ -695,9 +713,10 @@ function UserManagement({ onError }) {
         {loading ? <div className="table-empty">Benutzer werden geladen…</div> : <div className="user-table">
           {users.map((item) => <div className="user-row" key={item.id}>
             <div className="avatar">{item.username.slice(0, 1).toUpperCase()}</div>
-            <div className="user-row-name">{item.username}<span>{item.renter ? `Mieter: ${item.renter}` : item.role === "admin" ? "Kein Mieter (Admin)" : "Kein Mieter zugeordnet"} · {item.is_active ? "Aktiv" : "Deaktiviert"}</span></div>
+            <div className="user-row-name">{item.username}<span>{item.renter ? `Mieter: ${item.renter}` : item.role === "admin" ? "Kein Mieter (Admin)" : "Kein Mieter zugeordnet"} · {item.permanently_locked ? "Dauerhaft gesperrt" : item.is_locked ? `Temporär gesperrt bis ${dateTime(item.locked_until)}` : item.is_active ? "Aktiv" : "Deaktiviert"}</span></div>
             <span className={`role-tag ${item.role === "admin" ? "role-admin" : ""}`}>{item.role === "admin" ? "Admin" : "Lesezugang"}</span>
             <div className="row-actions">
+              {(item.is_locked || item.permanently_locked) && <button type="button" className="icon-button" aria-label={`Benutzer ${item.username} freischalten`} title="Sperrung aufheben" disabled={busy} onClick={() => unlock(item)}><LockOpen size={21} /></button>}
               <button type="button" className="icon-button" aria-label={`Benutzer ${item.username} bearbeiten`} title="Bearbeiten" onClick={() => edit(item)}><Pencil size={21} /></button>
               <button type="button" className="icon-button danger-button" aria-label={`Benutzer ${item.username} löschen`} title={item.role === "admin" && adminCount <= 1 ? "Der letzte Admin kann nicht gelöscht werden" : "Löschen"} disabled={item.role === "admin" && adminCount <= 1} onClick={() => remove(item)}><Trash2 size={21} /></button>
             </div>

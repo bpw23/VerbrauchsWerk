@@ -98,8 +98,9 @@ Das Jahres-PDF umfasst nur den
 Zeitraum, in dem der Mieter im Mietobjekt wohnte; eine Abrechnung außerhalb von
 Einzugs- und Auszugsdatum wird abgelehnt. Erzeugte PDFs und ihre Metadaten werden
 in der Datenbank gespeichert und können aus der Abrechnungshistorie erneut
-heruntergeladen werden. Lesezugänge sehen und erzeugen nur Abrechnungen ihres
-zugeordneten Mieters. Für die PDF-Erzeugung wird ReportLab verwendet.
+heruntergeladen werden. Lesezugänge sehen nur Abrechnungen ihres zugeordneten
+Mieters; das Erzeugen und E-Mail-Versenden ist nur für Admins möglich. Für die
+PDF-Erzeugung wird ReportLab verwendet.
 
 Bei der Mieterverwaltung werden Einzugs- und Auszugsdatum gespeichert. Das
 Einzugsdatum wird bei der Anlage standardmäßig auf heute gesetzt. Ein Auszug vor
@@ -160,6 +161,20 @@ Anwendungsdaten liegen unter `/var/lib/mieterstrom`, Einstellungen unter
 `/etc/mieterstrom/mieterstrom.env`. Für eine produktive öffentliche Installation
 Nginx zusätzlich mit TLS (z. B. Let's Encrypt) konfigurieren und die
 Anwendung nicht unverschlüsselt über ein öffentliches Netz betreiben.
+
+Der Kamerazugriff im Browser benötigt HTTPS oder localhost. Für eine öffentliche
+Installation kann das folgende Skript ein Let's-Encrypt-Zertifikat einrichten.
+Domain und E-Mail-Adresse werden interaktiv abgefragt; die Domain muss auf den
+Server zeigen und Port 80 muss für die Zertifikatsprüfung erreichbar sein:
+
+```sh
+sudo bash deploy/setup-https-debian.sh
+```
+
+Für E-Mail-Versand werden `SMTP_HOST` und optional `SMTP_PORT`, `SMTP_USERNAME`,
+`SMTP_PASSWORD`, `SMTP_USE_TLS`, `SMTP_USE_SSL` und `SMTP_FROM` in der
+Systemumgebung des Backend-Dienstes konfiguriert. Zugangsdaten werden nicht im
+Repository gespeichert.
 
 ## Betriebshinweise und Grenzen
 

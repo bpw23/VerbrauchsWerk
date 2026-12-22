@@ -1,8 +1,35 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# ASCII-only box helper for information and prompts; wraps long lines.
+box() {
+  local w=60
+  local text="$1"
+  local bar chunk
+  printf -v bar '%*s' "$((w + 2))" ''
+  bar="+${bar// /-}+"
+  printf '%s\n' "$bar"
+  while (( ${#text} > w )); do
+    chunk="${text:0:w}"
+    if [[ "$chunk" == *" "* ]]; then
+      chunk="${chunk% *}"
+    fi
+    printf '| %-*s |\n' "$w" "$chunk"
+    text="${text#"$chunk"}"
+    text="${text# }"
+  done
+  if [[ -n "$text" ]]; then
+    printf '| %-*s |\n' "$w" "$text"
+  fi
+  printf '%s\n' "$bar"
+}
+
+box_err() {
+  box "$@" >&2
+}
+
 if [[ "${EUID}" -ne 0 ]]; then
-  echo "Bitte mit sudo oder als root ausführen." >&2
+  box_err "Please run with sudo or as root."
   exit 1
 fi
 
@@ -14,7 +41,7 @@ SOURCE_FALLBACK="/opt/mieterstrom-source"
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 
 if [[ ! -d "$APP_DIR/backend" || ! -d "$APP_DIR/frontend" || ! -f "$DB_PATH" ]]; then
-  echo "Keine vollständige bestehende Installation mit Datenbank gefunden. Dieses Skript ist für Updates nicht für Neuinstallationen." >&2
+  box_err "No complete existing installation with database found. This script is for updates, not for new installations."
   exit 1
 fi
 
@@ -26,53 +53,54 @@ else
   REPO_DIR="$SOURCE_FALLBACK"
   if [[ ! -d "$REPO_DIR/.git" ]]; then
     if [[ -e "$REPO_DIR" ]]; then
-      echo "$REPO_DIR existiert, ist aber kein Git-Checkout." >&2
+      box_err "$REPO_DIR exists but is not a git checkout."
       exit 1
     fi
     git clone "$REPOSITORY_URL" "$REPO_DIR"
   fi
 fi
 
-echo "Aktualisiere den Quellcode aus $REPO_DIR ..."
+box "Updating source code from $REPO_DIR ..."
 git -C "$REPO_DIR" pull --ff-only
 
-read -rp "Auch alle Side-Packages (Python- und npm-Abhängigkeiten) aktualisieren? [j/N]: " UPDATE_PACKAGES
-if [[ "$UPDATE_PACKAGES" =~ ^[jJ]$ ]]; then
-  PACKAGE_MODE="vollständig"
+box "Update all side packages (Python and npm dependencies)? [y/N]"
+read -r UPDATE_PACKAGES
+if [[ "$UPDATE_PACKAGES" =~ ^[yYjJ]$ ]]; then
+  PACKAGE_MODE="full"
 else
-  PACKAGE_MODE="nur App"
+  PACKAGE_MODE="app-only"
 fi
 
-if [[ "$PACKAGE_MODE" == "vollständig" ]]; then
+if [[ "$PACKAGE_MODE" == "full" ]]; then
   if [[ ! -x "$APP_DIR/venv/bin/python" ]]; then
     python3 -m venv "$APP_DIR/venv"
   fi
 else
   if [[ ! -x "$APP_DIR/venv/bin/python" ]]; then
-    echo "Die vorhandene Python-Umgebung unter $APP_DIR/venv fehlt. Führe das Update mit 'j' aus, um die Abhängigkeiten zu installieren." >&2
+    box_err "The existing Python environment at $APP_DIR/venv is missing. Run the update with 'y' to install the dependencies."
     exit 1
   fi
-  echo "Python-Abhängigkeiten werden nicht aktualisiert."
+  box "Python dependencies will not be updated."
 fi
 
-# Nur versionierte App-Dateien kopieren, keine node_modules oder lokalen Build-Artefakte.
+# Copy only versioned app files, no node_modules or local build artifacts.
 git -C "$REPO_DIR" archive HEAD backend frontend config deploy | tar -x -C "$APP_DIR"
 install -d "$APP_DIR/config"
 chown -R root:root "$APP_DIR/backend" "$APP_DIR/frontend" "$APP_DIR/config" "$APP_DIR/deploy"
 
-if [[ "$PACKAGE_MODE" == "vollständig" ]]; then
+if [[ "$PACKAGE_MODE" == "full" ]]; then
   "$APP_DIR/venv/bin/pip" install --upgrade -r "$APP_DIR/backend/requirements.txt"
 fi
 
 pushd "$APP_DIR/frontend" >/dev/null
-if [[ "$PACKAGE_MODE" == "vollständig" ]]; then
+if [[ "$PACKAGE_MODE" == "full" ]]; then
   npm update
 else
   if [[ ! -d node_modules ]]; then
-    echo "node_modules fehlt im Frontend. Führe das Update mit 'j' aus, um die npm-Abhängigkeiten zu installieren." >&2
+    box_err "node_modules is missing in the frontend. Run the update with 'y' to install the npm dependencies."
     exit 1
   fi
-  echo "npm-Abhängigkeiten werden nicht aktualisiert."
+  box "npm dependencies will not be updated."
 fi
 npm run build
 popd >/dev/null
@@ -81,20 +109,26 @@ rm -rf "$WEB_DIR/assets"
 cp -a "$APP_DIR/frontend/dist/." "$WEB_DIR/"
 chown -R root:root "$WEB_DIR"
 
-echo "Starte den Backend-Dienst mieterstrom neu ..."
+box "Restarting backend service mieterstrom ..."
 if ! systemctl restart mieterstrom; then
-  echo "Der Backend-Dienst konnte nicht neu gestartet werden. Bitte 'systemctl status mieterstrom' prüfen." >&2
+  box_err "ERROR: The backend service could not be restarted. Please check 'systemctl status mieterstrom'."
   exit 1
 fi
 if ! systemctl is-active --quiet mieterstrom; then
-  echo "Der Backend-Dienst ist nach dem Neustart nicht aktiv. Bitte 'systemctl status mieterstrom' prüfen." >&2
+  box_err "ERROR: The backend service is not active after the restart. Please check 'systemctl status mieterstrom'."
   exit 1
 fi
+box "Service mieterstrom: restarted and active."
 
-if systemctl is-active --quiet nginx; then
-  systemctl reload nginx
-  echo "Nginx wurde zusätzlich neu geladen."
+box "Restarting nginx ..."
+if ! systemctl restart nginx; then
+  box_err "ERROR: nginx could not be restarted. Please check 'systemctl status nginx'."
+  exit 1
 fi
+if ! systemctl is-active --quiet nginx; then
+  box_err "ERROR: nginx is not active after the restart. Please check 'systemctl status nginx'."
+  exit 1
+fi
+box "Service nginx: restarted and active."
 
-echo "Update abgeschlossen ($PACKAGE_MODE). Backend-Dienst neu gestartet und Frontend-Dateien aktualisiert; die Datenbank wurde nicht verändert."
-echo "Ein Neustart von Nginx allein startet das Backend nicht; dafür ist der oben ausgeführte Neustart des Dienstes 'mieterstrom' erforderlich."
+box "Update completed ($PACKAGE_MODE). Backend service mieterstrom and nginx were restarted and verified; frontend files were updated; the database was not changed."

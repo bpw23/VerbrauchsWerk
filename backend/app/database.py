@@ -37,6 +37,29 @@ def initialize_database() -> None:
                 connection.exec_driver_sql(
                     "UPDATE log_entries SET category = 'data_source' WHERE category IS NULL"
                 )
+            user_columns = {
+                row[1] for row in connection.exec_driver_sql("PRAGMA table_info(users)")
+            }
+            user_column_definitions = {
+                "failed_login_attempts": "INTEGER NOT NULL DEFAULT 0",
+                "temporary_lock_count": "INTEGER NOT NULL DEFAULT 0",
+                "locked_until": "DATETIME",
+                "permanently_locked": "BOOLEAN NOT NULL DEFAULT 0",
+            }
+            for name, definition in user_column_definitions.items():
+                if name not in user_columns:
+                    connection.exec_driver_sql(f"ALTER TABLE users ADD COLUMN {name} {definition}")
+            settings_columns = {
+                row[1] for row in connection.exec_driver_sql("PRAGMA table_info(invoice_settings)")
+            }
+            settings_column_definitions = {
+                "admin_email": "VARCHAR(255) NOT NULL DEFAULT ''",
+                "auto_monthly_invoices": "BOOLEAN NOT NULL DEFAULT 0",
+                "auto_yearly_invoices": "BOOLEAN NOT NULL DEFAULT 0",
+            }
+            for name, definition in settings_column_definitions.items():
+                if name not in settings_columns:
+                    connection.exec_driver_sql(f"ALTER TABLE invoice_settings ADD COLUMN {name} {definition}")
 
 
 if DATABASE_URL.startswith("sqlite"):

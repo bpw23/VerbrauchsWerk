@@ -341,6 +341,9 @@ class InvoiceSettingsInput(BaseModel):
     issuer_city: str = Field(default="", max_length=120)
     issuer_email: str = Field(default="", max_length=255)
     issuer_phone: str = Field(default="", max_length=80)
+    admin_email: str = Field(default="", max_length=255)
+    auto_monthly_invoices: bool = False
+    auto_yearly_invoices: bool = False
 
 
 class InvoiceGenerateInput(BaseModel):

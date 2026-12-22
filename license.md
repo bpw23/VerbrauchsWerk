@@ -1,13 +1,11 @@
 Original Author Attribution
 
-Original Author: BPW 
-Copyright (c) 2026 BPW.
-Änderungen: © 2026 by B. Prins-Wißgott.
+© 2026 by B. Prins-Wißgott
 
 All redistributed versions, including modified
 and derivative versions, must:
 
-1. Identify BPW as the original author.
+1. Identify B. Prins-Wißgott as the original author.
 
 2. Preserve the original copyright notice.
 

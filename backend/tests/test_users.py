@@ -1,5 +1,6 @@
 import os
 import threading
+from datetime import datetime, timedelta, timezone
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
@@ -19,12 +20,14 @@ from app.main import (
     create_user,
     delete_user,
     list_users,
+    login,
+    unlock_user,
     me,
     update_renter,
     update_user,
 )
 from app.models import Device, RentalObject, Renter, Site, Tenant, User
-from app.schemas import PasswordChangeInput, RenterUpdateInput, UserCreateInput, UserUpdateInput
+from app.schemas import LoginInput, PasswordChangeInput, RenterUpdateInput, UserCreateInput, UserUpdateInput
 
 
 @pytest.fixture()
@@ -264,3 +267,44 @@ def test_sqlite_migration_adds_user_created_at(tmp_path, monkeypatch):
     assert "created_at" in columns
     assert created_at is not None
     engine.dispose()
+
+
+def test_login_lockout_and_admin_unlock(db):
+    admin = User(username="admin", password_hash="not-used", role="admin")
+    user = User(
+        username="reader",
+        password_hash=hash_password("correct-password"),
+        role="user",
+        is_active=True,
+    )
+    db.add_all([admin, user])
+    db.commit()
+
+    statuses = []
+    for _ in range(3):
+        with pytest.raises(HTTPException) as error:
+            login(LoginInput(username="reader", password="wrong-password"), db)
+        statuses.append(error.value.status_code)
+    assert statuses == [401, 401, 423]
+    assert user.locked_until is not None
+
+    with pytest.raises(HTTPException) as error:
+        login(LoginInput(username="reader", password="correct-password"), db)
+    assert error.value.status_code == 423
+
+    user.locked_until = datetime.now(timezone.utc) - timedelta(minutes=1)
+    db.commit()
+    for _ in range(3):
+        with pytest.raises(HTTPException):
+            login(LoginInput(username="reader", password="wrong-password"), db)
+    assert user.permanently_locked is True
+
+    with pytest.raises(HTTPException) as error:
+        login(LoginInput(username="reader", password="correct-password"), db)
+    assert error.value.status_code == 403
+
+    unlocked = unlock_user(user.id, admin, db)
+    assert unlocked["is_locked"] is False
+    assert unlocked["permanently_locked"] is False
+    result = login(LoginInput(username="reader", password="correct-password"), db)
+    assert result["access_token"]

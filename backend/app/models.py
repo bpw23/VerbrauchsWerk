@@ -18,6 +18,10 @@ class User(Base):
     password_hash: Mapped[str] = mapped_column(String(255))
     role: Mapped[str] = mapped_column(String(16), default="user")
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    failed_login_attempts: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    temporary_lock_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    locked_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    permanently_locked: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
     renter_id: Mapped[int | None] = mapped_column(
         ForeignKey("renters.id", ondelete="SET NULL"), nullable=True, index=True
@@ -186,6 +190,9 @@ class InvoiceSettings(Base):
     issuer_city: Mapped[str] = mapped_column(String(120), default="")
     issuer_email: Mapped[str] = mapped_column(String(255), default="")
     issuer_phone: Mapped[str] = mapped_column(String(80), default="")
+    admin_email: Mapped[str] = mapped_column(String(255), default="")
+    auto_monthly_invoices: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    auto_yearly_invoices: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
 
 
 class Invoice(Base):

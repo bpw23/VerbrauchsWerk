@@ -2,20 +2,25 @@ import asyncio
 import json
 import logging
 import os
+import sqlite3
 from calendar import monthrange
 from contextlib import asynccontextmanager, contextmanager
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
+from urllib.request import Request, urlopen
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Response
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
+from starlette.background import BackgroundTask
 from sqlalchemy import false, func, or_, select
 from sqlalchemy.orm import Session, joinedload
 
-from .auth import create_access_token, get_current_user, get_db, hash_password, require_admin, verify_password
+from .auth import create_access_token, get_current_user, get_db, hash_password, require_admin, user_is_locked, verify_password
 from .database import DATABASE_URL, SessionLocal, engine, initialize_database
-from .maintenance import backup_and_reset
+from .maintenance import _new_backup_path, _sqlite_path, backup_and_reset
 from .logstore import LOG_CATEGORIES, LOG_LEVELS, add_log, write_log
+from .mailer import send_email, smtp_configured
 from .models import (
     AppMetadata, Device, Invoice, InvoiceSettings, LogEntry, MeterDefinition, MeasurementPoint,
     Reading, RentalObject, Renter, Site, Tenant, User, utc_now,
@@ -524,17 +529,32 @@ async def _poll_loop():
         await asyncio.sleep(10)
 
 
+async def _automation_loop():
+    while True:
+        try:
+            await asyncio.to_thread(run_automations)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            logger.exception("Fehler in der Automatisierungs-Schleife")
+            write_log(SessionLocal, "error", f"Fehler in der Automatisierungs-Schleife: {exc}", "automation")
+        await asyncio.sleep(3600)
+
+
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     initialize_database()
     _seed_meter_definitions()
     task = asyncio.create_task(_poll_loop())
+    automation_task = asyncio.create_task(_automation_loop())
     yield
     task.cancel()
-    try:
-        await task
-    except asyncio.CancelledError:
-        pass
+    automation_task.cancel()
+    for pending_task in (task, automation_task):
+        try:
+            await pending_task
+        except asyncio.CancelledError:
+            pass
 
 
 app = FastAPI(title="VerbrauchsWerk API", version=APP_VERSION, lifespan=lifespan)
@@ -608,10 +628,46 @@ def list_logs(
 @app.post("/api/auth/login")
 def login(data: LoginInput, db: Session = Depends(get_db)):
     user = db.scalar(select(User).where(User.username == data.username))
-    if user is None or not user.is_active or not verify_password(data.password, user.password_hash):
-        _log_event(db, "user", f"Login fehlgeschlagen für {data.username}", level="error", source="auth")
+    now = utc_now()
+    if user is not None and user.permanently_locked:
+        _log_event(db, "user", f"Loginversuch für dauerhaft gesperrten Benutzer {user.username}", level="error", source="auth")
         db.commit()
+        raise HTTPException(status_code=403, detail="Benutzer ist dauerhaft gesperrt. Bitte den Administrator kontaktieren.")
+    if user is not None and user.is_active and user_is_locked(user, now):
+        _log_event(db, "user", f"Loginversuch für temporär gesperrten Benutzer {user.username}", level="error", source="auth")
+        db.commit()
+        raise HTTPException(status_code=423, detail="Benutzer ist für 5 Minuten gesperrt. Bitte später erneut versuchen.")
+
+    password_valid = (
+        user is not None
+        and user.is_active
+        and verify_password(data.password, user.password_hash)
+    )
+    if user is None or not user.is_active or not password_valid:
+        lock_note = ""
+        if user is not None and user.is_active:
+            user.failed_login_attempts = (user.failed_login_attempts or 0) + 1
+            if user.failed_login_attempts >= 3:
+                user.failed_login_attempts = 0
+                if user.temporary_lock_count:
+                    user.permanently_locked = True
+                    user.locked_until = None
+                    lock_note = "; Benutzer wurde dauerhaft gesperrt"
+                else:
+                    user.temporary_lock_count = 1
+                    user.locked_until = now + timedelta(minutes=5)
+                    lock_note = "; Benutzer wurde für 5 Minuten gesperrt"
+        _log_event(db, "user", f"Login fehlgeschlagen für {data.username}{lock_note}", level="error", source="auth")
+        db.commit()
+        if user is not None and user.permanently_locked:
+            raise HTTPException(status_code=403, detail="Benutzer ist dauerhaft gesperrt. Bitte den Administrator kontaktieren.")
+        if user is not None and user_is_locked(user, now):
+            raise HTTPException(status_code=423, detail="Benutzer ist für 5 Minuten gesperrt. Bitte später erneut versuchen.")
         raise HTTPException(status_code=401, detail="Benutzername oder Passwort ist falsch")
+
+    user.failed_login_attempts = 0
+    user.temporary_lock_count = 0
+    user.locked_until = None
     _log_event(db, "user", f"Login erfolgreich für {user.username}", source="auth")
     db.commit()
     return {
@@ -1297,6 +1353,9 @@ def _user_payload(item: User, db: Session) -> dict:
         "role": item.role,
         "is_admin": item.role == "admin",
         "is_active": item.is_active,
+        "is_locked": user_is_locked(item),
+        "locked_until": _utc(item.locked_until).isoformat() if item.locked_until else None,
+        "permanently_locked": item.permanently_locked,
         "renter_id": renter.id if renter else None,
         "renter": f"{renter.first_name} {renter.last_name}" if renter else None,
     }
@@ -1423,6 +1482,28 @@ def update_user(
             item.password_hash = hash_password(data.password)
         password_note = "; Passwort geändert" if data.password else ""
         _log_event(db, "user", f"Benutzer {item.username} aktualisiert{password_note}", source="users")
+        db.commit()
+        db.refresh(item)
+        return _user_payload(item, db)
+
+
+@app.post("/api/users/{user_id}/unlock")
+def unlock_user(
+    user_id: int,
+    _admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    with _admin_write_transaction(db) as db:
+        _lock_admin_rows(db)
+        item = db.scalar(select(User).where(User.id == user_id))
+        if item is None:
+            raise HTTPException(status_code=404, detail="Benutzer nicht gefunden")
+        item.is_active = True
+        item.failed_login_attempts = 0
+        item.temporary_lock_count = 0
+        item.locked_until = None
+        item.permanently_locked = False
+        _log_event(db, "user", f"Benutzer {item.username} durch Administrator freigeschaltet", source="users")
         db.commit()
         db.refresh(item)
         return _user_payload(item, db)
@@ -1639,6 +1720,9 @@ def _invoice_settings_payload(item: InvoiceSettings) -> dict:
         "issuer_city": item.issuer_city or "",
         "issuer_email": item.issuer_email or "",
         "issuer_phone": item.issuer_phone or "",
+        "admin_email": item.admin_email or "",
+        "auto_monthly_invoices": bool(item.auto_monthly_invoices),
+        "auto_yearly_invoices": bool(item.auto_yearly_invoices),
     }
 
 
@@ -1662,6 +1746,158 @@ def update_invoice_settings(
     db.commit()
     db.refresh(item)
     return _invoice_settings_payload(item)
+
+
+def _metadata_datetime(db: Session, key: str) -> datetime | None:
+    item = db.get(AppMetadata, key)
+    if item is None or not item.value:
+        return None
+    try:
+        return datetime.fromisoformat(item.value)
+    except ValueError:
+        return None
+
+
+def _metadata_text(db: Session, key: str) -> str:
+    item = db.get(AppMetadata, key)
+    return item.value if item is not None else ""
+
+
+def _set_metadata(db: Session, key: str, value: str) -> None:
+    item = db.get(AppMetadata, key)
+    if item is None:
+        item = AppMetadata(key=key, value=value)
+        db.add(item)
+    else:
+        item.value = value
+
+
+def _software_update(db: Session, force: bool = False) -> dict:
+    cached_raw = _metadata_text(db, "software_update_check")
+    if not force and cached_raw:
+        try:
+            cached = json.loads(cached_raw)
+            checked_at = datetime.fromisoformat(cached["checked_at"])
+            if utc_now() - _utc(checked_at) < timedelta(hours=6):
+                return cached["result"]
+        except (KeyError, TypeError, ValueError, json.JSONDecodeError):
+            pass
+
+    current_version = APP_VERSION.lstrip("v")
+    try:
+        request = Request(
+            "https://api.github.com/repos/bpw23/mieterstrom/releases/latest",
+            headers={"Accept": "application/vnd.github+json", "User-Agent": "VerbrauchsWerk"},
+        )
+        with urlopen(request, timeout=5) as response:
+            payload = json.load(response)
+        latest_version = str(payload.get("tag_name") or payload.get("name") or "").lstrip("v")
+        result = {
+            "available": bool(latest_version and latest_version != current_version),
+            "current_version": current_version,
+            "latest_version": latest_version or None,
+            "url": payload.get("html_url") or "https://github.com/bpw23/mieterstrom/releases",
+        }
+    except Exception as exc:
+        logger.warning("Software-Update-Prüfung fehlgeschlagen: %s", exc)
+        result = {
+            "available": False,
+            "current_version": current_version,
+            "error": "Update-Prüfung ist derzeit nicht verfügbar",
+        }
+    _set_metadata(
+        db,
+        "software_update_check",
+        json.dumps({"checked_at": utc_now().isoformat(), "result": result}),
+    )
+    db.commit()
+    return result
+
+
+@app.get("/api/settings/update")
+def get_software_update(
+    force: bool = False,
+    _admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    return _software_update(db, force)
+
+
+def _database_statistics(db: Session) -> dict:
+    models = {
+        "users": User,
+        "renters": Renter,
+        "rental_objects": RentalObject,
+        "meters": Device,
+        "readings": Reading,
+        "invoices": Invoice,
+    }
+    counts = {
+        name: db.scalar(select(func.count(model.id))) or 0
+        for name, model in models.items()
+    }
+    try:
+        database_path = _sqlite_path(DATABASE_URL)
+        size_bytes = database_path.stat().st_size if database_path.is_file() else 0
+    except ValueError:
+        size_bytes = 0
+    last_download = _metadata_datetime(db, "database_last_download")
+    return {
+        "counts": counts,
+        "size_bytes": size_bytes,
+        "last_download": _utc(last_download).isoformat() if last_download else None,
+    }
+
+
+@app.get("/api/settings/database")
+def get_database_statistics(
+    _admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    return _database_statistics(db)
+
+
+@app.get("/api/settings/database/download")
+def download_database(
+    _admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    try:
+        database_path = _sqlite_path(DATABASE_URL)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if not database_path.is_file():
+        raise HTTPException(status_code=404, detail="Datenbankdatei nicht gefunden")
+
+    backup_path = _new_backup_path(database_path)
+    db.rollback()
+    source = sqlite3.connect(str(database_path), timeout=30)
+    target = None
+    try:
+        target = sqlite3.connect(str(backup_path), timeout=30)
+        source.backup(target)
+        target.commit()
+    except Exception as exc:
+        backup_path.unlink(missing_ok=True)
+        logger.exception("SQLite-Sicherung für den Download fehlgeschlagen")
+        raise HTTPException(status_code=500, detail="Datenbank-Download konnte nicht erstellt werden") from exc
+    finally:
+        if target is not None:
+            target.close()
+        source.close()
+
+    metadata = db.get(AppMetadata, "database_last_download")
+    if metadata is None:
+        metadata = AppMetadata(key="database_last_download", value="")
+        db.add(metadata)
+    metadata.value = utc_now().isoformat()
+    db.commit()
+    return FileResponse(
+        backup_path,
+        filename=f"verbrauchswerk-{utc_now().strftime('%Y%m%d-%H%M%S')}.db",
+        media_type="application/octet-stream",
+        background=BackgroundTask(backup_path.unlink, missing_ok=True),
+    )
 
 
 @app.post("/api/settings/reset")
@@ -1893,6 +2129,156 @@ def create_invoice_pdf(
         media_type="application/pdf",
         headers={"Content-Disposition": f'attachment; filename="{invoice.filename}"'},
     )
+
+
+def _create_automatic_invoices(
+    db: Session,
+    admin: User,
+    invoice_type: str,
+    year: int,
+    month: int | None,
+) -> tuple[int, int, int]:
+    created = 0
+    skipped = 0
+    errors = 0
+    renters = db.scalars(select(Renter).order_by(Renter.id)).all()
+    for renter in renters:
+        renter_id = renter.id
+        renter_name = f"{renter.first_name} {renter.last_name}"
+        existing = db.scalar(
+            select(Invoice.id).where(
+                Invoice.renter_id == renter_id,
+                Invoice.invoice_type == invoice_type,
+                Invoice.year == year,
+                Invoice.month == month,
+            )
+        )
+        if existing is not None:
+            skipped += 1
+            continue
+        try:
+            create_invoice_pdf(
+                InvoiceGenerateInput(
+                    renter_id=renter_id,
+                    invoice_type=invoice_type,
+                    year=year,
+                    month=month,
+                ),
+                admin,
+                db,
+            )
+            created += 1
+        except HTTPException as exc:
+            db.rollback()
+            if exc.status_code == 400:
+                skipped += 1
+            else:
+                errors += 1
+                _log_event(db, "user", f"Automatische Abrechnung für {renter_name} fehlgeschlagen: {exc.detail}", level="error", source="automation")
+        except Exception as exc:
+            db.rollback()
+            errors += 1
+            _log_event(db, "user", f"Automatische Abrechnung für {renter_name} fehlgeschlagen: {exc}", level="error", source="automation")
+    db.commit()
+    return created, skipped, errors
+
+
+def send_annual_backup_reminder(
+    db: Session,
+    settings: InvoiceSettings | None = None,
+    now: datetime | None = None,
+) -> bool:
+    settings = settings or _invoice_settings(db)
+    now = now or utc_now()
+    if not settings.admin_email or not smtp_configured():
+        return False
+    last_sent = _metadata_datetime(db, "backup_reminder_last_sent")
+    if last_sent and _utc(last_sent).year == now.year:
+        return False
+    last_attempt = _metadata_datetime(db, "backup_reminder_last_attempt")
+    if last_attempt and now - _utc(last_attempt) < timedelta(hours=24):
+        return False
+    try:
+        send_email(
+            settings.admin_email,
+            "Erinnerung: Datenbanksicherung von VerbrauchsWerk",
+            "Bitte erstellen Sie eine aktuelle Sicherungskopie der VerbrauchsWerk-Datenbank.\n\nVerbrauchsWerk",
+            from_email=settings.issuer_email or None,
+        )
+    except Exception as exc:
+        _set_metadata(db, "backup_reminder_last_attempt", now.isoformat())
+        _log_event(db, "user", f"Jährliche Backup-Erinnerung konnte nicht gesendet werden: {exc}", level="error", source="backup")
+        db.commit()
+        return False
+    _set_metadata(db, "backup_reminder_last_sent", now.isoformat())
+    _set_metadata(db, "backup_reminder_last_attempt", now.isoformat())
+    _log_event(db, "user", f"Jährliche Backup-Erinnerung an {settings.admin_email} gesendet", source="backup")
+    db.commit()
+    return True
+
+
+def run_automations() -> None:
+    with SessionLocal() as db:
+        settings = _invoice_settings(db)
+        now = utc_now()
+        admin = db.scalar(
+            select(User).where(User.role == "admin", User.is_active.is_(True)).order_by(User.id)
+        )
+        if settings.auto_monthly_invoices and admin is not None:
+            previous_month = now.replace(day=1) - timedelta(days=1)
+            period_key = f"{previous_month.year}-{previous_month.month:02d}"
+            if _metadata_text(db, "auto_monthly_last_period") != period_key:
+                _created, _skipped, errors = _create_automatic_invoices(
+                    db, admin, "monthly", previous_month.year, previous_month.month,
+                )
+                if errors == 0:
+                    _set_metadata(db, "auto_monthly_last_period", period_key)
+                    db.commit()
+        if settings.auto_yearly_invoices and admin is not None:
+            period_key = str(now.year - 1)
+            if _metadata_text(db, "auto_yearly_last_period") != period_key:
+                _created, _skipped, errors = _create_automatic_invoices(
+                    db, admin, "yearly", now.year - 1, None,
+                )
+                if errors == 0:
+                    _set_metadata(db, "auto_yearly_last_period", period_key)
+                    db.commit()
+        send_annual_backup_reminder(db, settings, now)
+
+
+def _send_invoice_email(db: Session, item: Invoice) -> dict:
+    renter = db.get(Renter, item.renter_id) if item.renter_id is not None else None
+    if renter is None or not renter.email:
+        raise HTTPException(status_code=400, detail="Dem Mieter ist keine E-Mail-Adresse hinterlegt")
+    settings = _invoice_settings(db)
+    period = f"{MONTH_NAMES[item.month - 1]} " if item.month else ""
+    try:
+        send_email(
+            renter.email,
+            f"Energieabrechnung {period}{item.year}",
+            f"Guten Tag {renter.first_name} {renter.last_name},\n\nanbei erhalten Sie Ihre Energieabrechnung.\n\nVerbrauchsWerk",
+            from_email=settings.issuer_email or settings.admin_email or None,
+            attachments=((item.filename, bytes(item.pdf_content), "application/pdf"),),
+        )
+    except Exception as exc:
+        _log_event(db, "user", f"E-Mail-Versand der Abrechnung {item.id} an {renter.email} fehlgeschlagen: {exc}", level="error", source="email")
+        db.commit()
+        raise HTTPException(status_code=502, detail="E-Mail konnte nicht gesendet werden. Bitte SMTP-Konfiguration prüfen.") from exc
+    _log_event(db, "user", f"Abrechnung {item.id} an {renter.email} per E-Mail gesendet", source="email")
+    db.commit()
+    return {"status": "sent", "recipient": renter.email}
+
+
+@app.post("/api/invoices/{invoice_id}/send")
+def send_invoice_by_email(
+    invoice_id: int,
+    _admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    item = db.get(Invoice, invoice_id)
+    if item is None:
+        raise HTTPException(status_code=404, detail="Abrechnung nicht gefunden")
+    return _send_invoice_email(db, item)
 
 
 @app.get("/api/invoices/{invoice_id}/pdf")

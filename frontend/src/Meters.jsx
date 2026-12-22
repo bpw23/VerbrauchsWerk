@@ -348,7 +348,7 @@ function ProfileManager({ onError }) {
 
 function ManualReadingModal({ meter, onClose, onSaved }) {
   const points = (meter.points || []).filter((point) => point.id);
-  const [pointId, setPointId] = useState("");
+  const [pointId, setPointId] = useState(() => String(points[0]?.id || ""));
   const [timestamp, setTimestamp] = useState(localDateTimeInputValue);
   const [value, setValue] = useState("");
   const [comment, setComment] = useState("");
@@ -713,11 +713,11 @@ function MeterManager({ onError }) {
               <strong>{result.point}:</strong> {result.error || `${result.value} ${result.unit}`.trim()}
             </span>)}
           </div>
-        : null;
+        : <span className="meter-test-status">Die Messpunkte werden ohne Speichern gelesen.</span>;
 
   return <>
     <div className="management-layout single-column">
-    {formOpen && <Modal title={editingId ? "Zähler bearbeiten" : "Neuen Zähler anlegen"} description="Verbindung, Mietobjekt und Messpunkte über Felder konfigurieren." onClose={reset} wide actions={form.reading_mode === "modbus" ? testActions : null} details={testDetails}>
+    {formOpen && <Modal title={editingId ? "Zähler bearbeiten" : "Neuen Zähler anlegen"} description="Verbindung, Mietobjekt und Messpunkte über Felder konfigurieren." onClose={reset} wide>
     <form className="panel management-form" onSubmit={submit}>
       <div className="form-grid">
         <label className="field-label">Name<input required maxLength={160} value={form.name} onChange={(event) => update("name", event.target.value)} /></label>
@@ -750,7 +750,9 @@ function MeterManager({ onError }) {
       </div>
       <PointEditor points={form.points} onChange={(points) => update("points", points)} readingMode={form.reading_mode} />
       <p className="field-help">Entfernte Messpunkte werden beim Speichern gelöscht. Bestehende Messwerte eines entfernten Punktes werden ebenfalls entfernt.</p>
+      {form.reading_mode === "modbus" && <div className="meter-test-info" aria-live="polite">{testDetails}</div>}
       <div className="form-actions">
+        {form.reading_mode === "modbus" && testActions}
         {editingId && <button type="button" className="button button-secondary" onClick={reset}>Abbrechen</button>}
         <button className="button button-primary" disabled={busy}><RefreshCw size={20} className={busy ? "animate-spin" : ""} />{busy ? "Speichern…" : editingId ? "Änderungen speichern" : "Zähler anlegen"}</button>
       </div>

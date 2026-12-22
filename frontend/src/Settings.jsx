@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
-import { Settings2, Trash2 } from "lucide-react";
-import { api } from "./api.js";
+import { Database, Download, RefreshCw, Settings2, Trash2 } from "lucide-react";
+import { api, dateTime, downloadApiFile } from "./api.js";
 import { Notice, PageHeading } from "./Management.jsx";
 
 const emptySettings = {
@@ -10,20 +10,44 @@ const emptySettings = {
   issuer_city: "",
   issuer_email: "",
   issuer_phone: "",
+  admin_email: "",
+  auto_monthly_invoices: false,
+  auto_yearly_invoices: false,
 };
+
+const databaseLabels = {
+  users: "Benutzer",
+  renters: "Mieter",
+  rental_objects: "Mietobjekte",
+  meters: "Zähler",
+  readings: "Messwerte",
+  invoices: "Abrechnungen",
+};
+
+function formatBytes(value) {
+  return `${(Number(value || 0) / 1024 / 1024).toLocaleString("de-DE", { maximumFractionDigits: 2 })} MB`;
+}
 
 export function SettingsManagement({ onError, onReset }) {
   const [settings, setSettings] = useState({ ...emptySettings });
+  const [database, setDatabase] = useState({ counts: {}, size_bytes: 0, last_download: null });
+  const [updateInfo, setUpdateInfo] = useState(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [downloadBusy, setDownloadBusy] = useState(false);
+  const [updateBusy, setUpdateBusy] = useState(false);
   const [notice, setNotice] = useState("");
   const [noticeKind, setNoticeKind] = useState("error");
   const [resetBusy, setResetBusy] = useState(false);
 
   const load = useCallback(async () => {
     try {
-      const result = await api("/invoice-settings");
-      setSettings({ ...emptySettings, ...result });
+      const [settingsResult, databaseResult, updateResult] = await Promise.all([
+        api("/invoice-settings"), api("/settings/database"), api("/settings/update"),
+      ]);
+      setSettings({ ...emptySettings, ...settingsResult });
+      setDatabase(databaseResult);
+      setUpdateInfo(updateResult);
     } catch (reason) {
       onError(reason.message);
     } finally {
@@ -45,12 +69,40 @@ export function SettingsManagement({ onError, onReset }) {
       const saved = await api("/invoice-settings", { method: "PUT", body: JSON.stringify(settings) });
       setSettings({ ...emptySettings, ...saved });
       setNoticeKind("success");
-      setNotice("Absenderadresse wurde gespeichert und wird auf neuen Abrechnungen verwendet.");
+      setNotice("Die Einstellungen wurden gespeichert.");
     } catch (reason) {
       setNoticeKind("error");
       setNotice(reason.message);
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function downloadDatabase() {
+    setDownloadBusy(true);
+    setNotice("");
+    try {
+      await downloadApiFile("/settings/database/download");
+      setDatabase(await api("/settings/database"));
+      setNoticeKind("success");
+      setNotice("Der Datenbank-Download wurde gestartet und der Zeitpunkt gespeichert.");
+    } catch (reason) {
+      setNoticeKind("error");
+      setNotice(reason.message);
+    } finally {
+      setDownloadBusy(false);
+    }
+  }
+
+  async function checkUpdate() {
+    setUpdateBusy(true);
+    try {
+      setUpdateInfo(await api("/settings/update?force=true"));
+    } catch (reason) {
+      setNoticeKind("error");
+      setNotice(reason.message);
+    } finally {
+      setUpdateBusy(false);
     }
   }
 
@@ -83,6 +135,9 @@ export function SettingsManagement({ onError, onReset }) {
   return <>
     <PageHeading eyebrow="VERWALTUNG" title="Einstellungen"
       description="Zentrale Angaben für die VerbrauchsWerk-Verwaltung." />
+    {updateInfo?.available && <div className="notice notice-success update-notice">
+      Softwareupdate verfügbar: Version {updateInfo.latest_version} (aktuell {updateInfo.current_version}). <a href={updateInfo.url} target="_blank" rel="noreferrer">Release öffnen</a>
+    </div>}
     <form className="panel invoice-settings settings-panel" onSubmit={save}>
       <div className="panel-heading"><div><h2>Absenderadresse</h2>
         <p>Diese Adresse erscheint auf allen neu erzeugten Abrechnungen.</p></div><Settings2 size={23} /></div>
@@ -94,9 +149,35 @@ export function SettingsManagement({ onError, onReset }) {
         <label className="field-label">E-Mail<input type="email" maxLength={255} value={settings.issuer_email} onChange={(event) => update("issuer_email", event.target.value)} /></label>
         <label className="field-label">Telefon<input maxLength={80} value={settings.issuer_phone} onChange={(event) => update("issuer_phone", event.target.value)} /></label>
       </div>}
-      <div className="form-actions"><button className="button button-primary" disabled={busy || loading}>{busy ? "Speichern…" : "Absenderadresse speichern"}</button></div>
+      <div className="panel-heading settings-subheading"><div><h2>E-Mail & Automatisierung</h2>
+        <p>Admin-Benachrichtigung und automatische Abrechnungen für alle Mieter.</p></div></div>
+      <div className="form-grid">
+        <label className="field-label">Admin-E-Mail<input type="email" maxLength={255} value={settings.admin_email} onChange={(event) => update("admin_email", event.target.value)} /><span className="field-help">Empfänger der jährlichen Backup-Erinnerung.</span></label>
+        <label className="checkbox-field settings-checkbox"><input type="checkbox" checked={settings.auto_monthly_invoices} onChange={(event) => update("auto_monthly_invoices", event.target.checked)} /> Monatliche Abrechnungen automatisch erstellen</label>
+        <label className="checkbox-field settings-checkbox"><input type="checkbox" checked={settings.auto_yearly_invoices} onChange={(event) => update("auto_yearly_invoices", event.target.checked)} /> Jährliche Abrechnungen automatisch erstellen</label>
+      </div>
+      <p className="field-help">Monatsabrechnungen werden für den vorherigen Monat, Jahresabrechnungen für das vorige Jahr erzeugt. Für E-Mail-Versand muss SMTP_HOST auf dem Server konfiguriert sein.</p>
+      <div className="form-actions"><button className="button button-primary" disabled={busy || loading}>{busy ? "Speichern…" : "Einstellungen speichern"}</button></div>
       <Notice text={notice} kind={noticeKind} />
     </form>
+    <section className="panel database-settings">
+      <div className="panel-heading"><div><h2>Datenbank</h2><p>Statistikdaten und Sicherheitskopie der aktuellen Datenbank.</p></div><Database size={23} /></div>
+      {loading ? <div className="table-empty">Datenbankstatistik wird geladen…</div> : <>
+        <div className="compact-stats database-stats">
+          {Object.entries(databaseLabels).map(([key, label]) => <div className="mini-stat" key={key}><span>{label}</span><strong>{database.counts?.[key] || 0}</strong></div>)}
+        </div>
+        <p className="field-help">Dateigröße: {formatBytes(database.size_bytes)} · Letzter Download: {database.last_download ? dateTime(database.last_download) : "noch nicht heruntergeladen"}</p>
+        <div className="form-actions"><button type="button" className="button button-secondary" disabled={downloadBusy} onClick={downloadDatabase}><Download size={20} />{downloadBusy ? "Download wird vorbereitet…" : "Datenbank herunterladen"}</button></div>
+      </>}
+    </section>
+    <section className="panel update-settings">
+      <div className="panel-heading"><div><h2>Softwareupdate</h2><p>Prüfung der neuesten Version auf GitHub.</p></div><button type="button" className="button button-secondary" disabled={updateBusy} onClick={checkUpdate}><RefreshCw size={19} className={updateBusy ? "animate-spin" : ""} />Prüfen</button></div>
+      {updateInfo?.error
+        ? <p className="field-help">{updateInfo.error}</p>
+        : updateInfo?.available
+          ? <p className="field-help">Version {updateInfo.latest_version} ist verfügbar. <a href={updateInfo.url} target="_blank" rel="noreferrer">Release ansehen</a></p>
+          : <p className="field-help">{updateInfo ? `Keine neue Version verfügbar (aktuell ${updateInfo.current_version}).` : "Update-Status wird geladen…"}</p>}
+    </section>
     <section className="panel danger-zone">
       <div className="panel-heading"><div><h2>Datenbank löschen</h2>
         <p>Setzt das gesamte Programm zurück. Vorher wird automatisch eine datierte Sicherungskopie erstellt.</p></div><Trash2 size={23} /></div>

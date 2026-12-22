@@ -1,8 +1,35 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# ASCII-only box helper for information and prompts; wraps long lines.
+box() {
+  local w=60
+  local text="$1"
+  local bar chunk
+  printf -v bar '%*s' "$((w + 2))" ''
+  bar="+${bar// /-}+"
+  printf '%s\n' "$bar"
+  while (( ${#text} > w )); do
+    chunk="${text:0:w}"
+    if [[ "$chunk" == *" "* ]]; then
+      chunk="${chunk% *}"
+    fi
+    printf '| %-*s |\n' "$w" "$chunk"
+    text="${text#"$chunk"}"
+    text="${text# }"
+  done
+  if [[ -n "$text" ]]; then
+    printf '| %-*s |\n' "$w" "$text"
+  fi
+  printf '%s\n' "$bar"
+}
+
+box_err() {
+  box "$@" >&2
+}
+
 if [[ "${EUID}" -ne 0 ]]; then
-  echo "Bitte mit sudo oder als root ausführen." >&2
+  box_err "Please run with sudo or as root."
   exit 1
 fi
 
@@ -15,7 +42,7 @@ DEBIAN_FRONTEND=noninteractive apt-get install -y \
   ca-certificates nginx nodejs npm openssl python3 python3-pip python3-venv
 NODE_MAJOR="$(node --version | sed 's/^v//' | cut -d. -f1)"
 if [[ "$NODE_MAJOR" -lt 18 ]]; then
-  echo "Node.js 18 oder neuer wird benötigt (installiert: $(node --version)). Bitte Debian 12+ verwenden." >&2
+  box_err "Node.js 18 or newer is required (installed: $(node --version)). Please use Debian 12+."
   exit 1
 fi
 
@@ -59,13 +86,16 @@ install -m 0644 "$SCRIPT_DIR/deploy/mieterstrom.nginx" /etc/nginx/sites-availabl
 ln -sfn /etc/nginx/sites-available/mieterstrom /etc/nginx/sites-enabled/mieterstrom
 rm -f /etc/nginx/sites-enabled/default
 
-echo "Ersten Admin-Zugang anlegen"
-read -rp "Admin-Benutzername [admin]: " ADMIN_USERNAME
+box "Create the first admin account"
+box "Admin username [admin]:"
+read -r ADMIN_USERNAME
 ADMIN_USERNAME="${ADMIN_USERNAME:-admin}"
-read -rsp "Admin-Passwort (mind. 12 Zeichen): " ADMIN_PASSWORD
+box "Choose an admin password (min. 12 characters)"
+box "Admin password:"
+read -rs ADMIN_PASSWORD
 echo
 if [[ "${#ADMIN_PASSWORD}" -lt 12 ]]; then
-  echo "Das Passwort muss mindestens 12 Zeichen lang sein." >&2
+  box_err "The password must be at least 12 characters long."
   exit 1
 fi
 
@@ -85,4 +115,5 @@ systemctl enable --now mieterstrom
 nginx -t
 systemctl reload nginx
 
-echo "Installation abgeschlossen. Öffne http://<server-ip>/ und melde dich mit dem Admin-Zugang an."
+box "Installation completed. Open the application in your browser and log in with the admin account."
+box "Configure HTTPS before using the camera on mobile devices."
