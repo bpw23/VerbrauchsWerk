@@ -116,4 +116,4 @@ nginx -t
 systemctl reload nginx
 
 box "Installation completed. Open the application in your browser and log in with the admin account."
-box "Configure HTTPS before using the camera on mobile devices."
+box "Configure HTTPS for the live camera preview; HTTP uses native image capture."

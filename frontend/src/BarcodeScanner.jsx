@@ -4,7 +4,7 @@ import { Modal } from "./Management.jsx";
 
 function cameraErrorMessage(reason) {
   if (!window.isSecureContext) {
-    return "Der Kamerazugriff benötigt HTTPS oder localhost. Bitte die Seite über eine sichere Adresse öffnen.";
+    return "Der Live-Kamerastream benötigt HTTPS oder localhost. Du kannst stattdessen die native Kamera verwenden.";
   }
   if (reason?.name === "NotAllowedError" || reason?.name === "PermissionDeniedError") {
     return "Der Kamerazugriff wurde nicht erlaubt. Bitte die Berechtigung im Browser aktivieren.";
@@ -39,16 +39,55 @@ function playConfirmationTone(context) {
   }
 }
 
+async function createBarcodeReader() {
+  const [{ BrowserMultiFormatReader }, { BarcodeFormat }] = await Promise.all([
+    import("@zxing/browser"),
+    import("@zxing/library"),
+  ]);
+  const reader = new BrowserMultiFormatReader();
+  reader.possibleFormats = [
+    BarcodeFormat.AZTEC,
+    BarcodeFormat.CODABAR,
+    BarcodeFormat.CODE_39,
+    BarcodeFormat.CODE_93,
+    BarcodeFormat.CODE_128,
+    BarcodeFormat.DATA_MATRIX,
+    BarcodeFormat.EAN_8,
+    BarcodeFormat.EAN_13,
+    BarcodeFormat.ITF,
+    BarcodeFormat.MAXICODE,
+    BarcodeFormat.PDF_417,
+    BarcodeFormat.QR_CODE,
+    BarcodeFormat.RSS_14,
+    BarcodeFormat.RSS_EXPANDED,
+    BarcodeFormat.UPC_A,
+    BarcodeFormat.UPC_E,
+  ];
+  return reader;
+}
+
 function BarcodeScannerModal({ onClose, onScan }) {
   const videoRef = useRef(null);
+  const fileInputRef = useRef(null);
   const streamRef = useRef(null);
   const controlsRef = useRef(null);
   const finishedRef = useRef(false);
+  const mountedRef = useRef(true);
   const callbacksRef = useRef({ onClose, onScan });
+  const [nativeMode, setNativeMode] = useState(
+    () => !window.isSecureContext || !navigator.mediaDevices?.getUserMedia,
+  );
+  const [decoding, setDecoding] = useState(false);
   const [error, setError] = useState("");
   callbacksRef.current = { onClose, onScan };
 
   useEffect(() => {
+    mountedRef.current = true;
+    return () => { mountedRef.current = false; };
+  }, []);
+
+  useEffect(() => {
+    if (nativeMode) return undefined;
     let disposed = false;
 
     function stopCamera() {
@@ -60,34 +99,12 @@ function BarcodeScannerModal({ onClose, onScan }) {
 
     async function startCamera() {
       if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
-        setError(cameraErrorMessage());
+        setNativeMode(true);
         return;
       }
       try {
-        const [{ BrowserMultiFormatReader }, { BarcodeFormat }] = await Promise.all([
-          import("@zxing/browser"),
-          import("@zxing/library"),
-        ]);
+        const reader = await createBarcodeReader();
         if (disposed) return;
-        const reader = new BrowserMultiFormatReader();
-        reader.possibleFormats = [
-          BarcodeFormat.AZTEC,
-          BarcodeFormat.CODABAR,
-          BarcodeFormat.CODE_39,
-          BarcodeFormat.CODE_93,
-          BarcodeFormat.CODE_128,
-          BarcodeFormat.DATA_MATRIX,
-          BarcodeFormat.EAN_8,
-          BarcodeFormat.EAN_13,
-          BarcodeFormat.ITF,
-          BarcodeFormat.MAXICODE,
-          BarcodeFormat.PDF_417,
-          BarcodeFormat.QR_CODE,
-          BarcodeFormat.RSS_14,
-          BarcodeFormat.RSS_EXPANDED,
-          BarcodeFormat.UPC_A,
-          BarcodeFormat.UPC_E,
-        ];
         const stream = await navigator.mediaDevices.getUserMedia({
           audio: false,
           video: { facingMode: { ideal: "environment" } },
@@ -120,14 +137,62 @@ function BarcodeScannerModal({ onClose, onScan }) {
       disposed = true;
       stopCamera();
     };
-  }, []);
+  }, [nativeMode]);
 
-  return <Modal title="Zählernummer scannen" description="Halte den Barcode oder QR-Code in den Kamerablick." onClose={onClose}>
+  async function decodeNativeImage(event) {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file || finishedRef.current) return;
+    setDecoding(true);
+    setError("");
+    const imageUrl = URL.createObjectURL(file);
+    try {
+      const reader = await createBarcodeReader();
+      if (!mountedRef.current) return;
+      const result = await reader.decodeFromImageUrl(imageUrl);
+      const value = result.getText().trim();
+      if (!value) throw new Error("empty barcode");
+      if (!mountedRef.current || finishedRef.current) return;
+      finishedRef.current = true;
+      callbacksRef.current.onScan(value);
+      callbacksRef.current.onClose();
+    } catch {
+      if (mountedRef.current && !finishedRef.current) {
+        setError("Auf dem Bild wurde kein Barcode oder QR-Code erkannt. Bitte einen schärferen, vollständig sichtbaren Code aufnehmen.");
+      }
+    } finally {
+      URL.revokeObjectURL(imageUrl);
+      if (mountedRef.current) setDecoding(false);
+    }
+  }
+
+  return <Modal title="Zählernummer scannen" description={nativeMode ? "Nimm den Barcode oder QR-Code mit der Kamera auf." : "Halte den Barcode oder QR-Code in den Kamerablick."} onClose={onClose}>
     <div className="barcode-scanner-content">
-      <video ref={videoRef} className="barcode-scanner-video" autoPlay muted playsInline aria-label="Kameravorschau zum Scannen des Zählercodes" />
+      {nativeMode ? <div className="barcode-scanner-native">
+        <input
+          ref={fileInputRef}
+          className="barcode-scanner-file-input"
+          type="file"
+          accept="image/*"
+          capture="environment"
+          onChange={decodeNativeImage}
+          disabled={decoding}
+          tabIndex={-1}
+          aria-hidden="true"
+        />
+        <button type="button" className="button button-primary" disabled={decoding} onClick={() => fileInputRef.current?.click()}>
+          <Camera size={21} />{decoding ? "Bild wird gelesen…" : "Kamera öffnen"}
+        </button>
+      </div> : <video ref={videoRef} className="barcode-scanner-video" autoPlay muted playsInline aria-label="Kameravorschau zum Scannen des Zählercodes" />}
       {error
         ? <p className="barcode-scanner-error" role="alert">{error}</p>
-        : <p className="barcode-scanner-hint">Der erkannte Code wird übernommen und das Fenster anschließend geschlossen.</p>}
+        : <p className="barcode-scanner-hint">{nativeMode
+          ? "Nimm den Code mit der Kamera auf oder wähle ein Bild. Die Dekodierung erfolgt lokal im Browser."
+          : "Der erkannte Code wird übernommen und das Fenster anschließend geschlossen."}</p>}
+      {error && !nativeMode && <button type="button" className="button button-secondary" onClick={() => {
+        setError("");
+        setNativeMode(true);
+      }}>Native Kamera verwenden</button>}
     </div>
   </Modal>;
 }

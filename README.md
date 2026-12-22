@@ -162,10 +162,13 @@ Anwendungsdaten liegen unter `/var/lib/mieterstrom`, Einstellungen unter
 Nginx zusätzlich mit TLS (z. B. Let's Encrypt) konfigurieren und die
 Anwendung nicht unverschlüsselt über ein öffentliches Netz betreiben.
 
-Der Kamerazugriff im Browser benötigt HTTPS oder localhost. Für eine öffentliche
-Installation kann das folgende Skript ein Let's-Encrypt-Zertifikat einrichten.
-Domain und E-Mail-Adresse werden interaktiv abgefragt; die Domain muss auf den
-Server zeigen und Port 80 muss für die Zertifikatsprüfung erreichbar sein:
+Der Live-Kamerastream im Browser benötigt HTTPS oder localhost. Bei einem Aufruf
+über HTTP wird stattdessen der native Kamera- oder Dateidialog verwendet; das
+aufgenommene Bild wird lokal im Browser dekodiert und nicht hochgeladen. Für eine
+Live-Vorschau oder eine öffentliche Installation kann das folgende Skript ein
+Let's-Encrypt-Zertifikat einrichten. Domain und E-Mail-Adresse werden interaktiv
+abgefragt; die Domain muss auf den Server zeigen und Port 80 muss für die
+Zertifikatsprüfung erreichbar sein:
 
 ```sh
 sudo bash deploy/setup-https-debian.sh

@@ -694,7 +694,7 @@ function MeterManager({ onError }) {
   function listMain(item, decommissioned = false) {
     const connection = item.reading_mode === "manual" ? "Ablesezähler" : `Modbus · ${item.host}:${item.port} · Adresse ${item.unit_id}`;
     return <div className="meter-list-main">
-      <div className="meter-list-title"><MeterKindIcon kind={item.kind} /><div className="meter-list-identity"><strong>{item.name}</strong><span className="meter-list-number">Nr. {item.meter_number || "—"}</span></div></div>
+      <div className="meter-list-title"><MeterKindIcon kind={item.kind} /><div className="meter-list-identity"><strong>{item.name}</strong><span className="meter-list-number"># {item.meter_number || "—"}</span></div></div>
       <div className="meter-list-meta"><span>{item.renter || "Kein Mieter"} · {item.rental_object || "Nicht zugeordnet"}</span><span>{decommissioned ? `Ausgebaut: ${item.decommissioned_at ? dateTime(item.decommissioned_at) : "—"}` : connection}</span><span>{item.reading_mode === "modbus" ? `Intervall: ${item.interval_minutes} min` : "Manuelle Erfassung"}</span></div>
       <div className="meter-list-dates"><span>Installation: {item.installation_date || "—"}</span><span>Tauschfrist: {item.replacement_date || "—"}</span>{item.is_expired && !decommissioned && <span className="meter-expired-badge"><CircleAlert size={20} /><CalendarClock size={20} /> Tauschdatum erreicht</span>}</div>
     </div>;

@@ -363,6 +363,7 @@ td:first-child { align-items: center; color: #35465e; display: flex; gap: 8px; f
 .modal-card .management-form { border: 0; box-shadow: none; padding: 0; }
 .barcode-scanner-content { display: flex; flex-direction: column; gap: 12px; }
 .barcode-scanner-video { background: #17243b; border-radius: 8px; display: block; max-height: 55vh; width: 100%; }
+.barcode-scanner-file-input { height: 1px; opacity: 0; position: absolute; width: 1px; }
 .barcode-scanner-hint, .barcode-scanner-error { font-size: 13px; line-height: 1.5; margin: 0; }
 .barcode-scanner-hint { color: #77849a; }
 .barcode-scanner-error { color: #a64f49; }
