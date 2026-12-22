@@ -68,6 +68,11 @@ def initialize_database() -> None:
             for name, definition in settings_column_definitions.items():
                 if name not in settings_columns:
                     connection.exec_driver_sql(f"ALTER TABLE invoice_settings ADD COLUMN {name} {definition}")
+            invoice_columns = {
+                row[1] for row in connection.exec_driver_sql("PRAGMA table_info(invoices)")
+            }
+            if invoice_columns and "email_sent_at" not in invoice_columns:
+                connection.exec_driver_sql("ALTER TABLE invoices ADD COLUMN email_sent_at DATETIME")
 
 
 if DATABASE_URL.startswith("sqlite"):

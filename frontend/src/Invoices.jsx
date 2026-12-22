@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
-import { Download, FileText, Mail, RefreshCw } from "lucide-react";
+import { Download, FileText, Mail, RefreshCw, Trash2 } from "lucide-react";
 import { api, dateTime, downloadApiFile } from "./api.js";
-import { Notice, PageHeading } from "./Management.jsx";
+import { Modal, Notice, PageHeading } from "./Management.jsx";
 
 const monthNames = [
   "Januar", "Februar", "März", "April", "Mai", "Juni",
@@ -21,6 +21,10 @@ export function InvoiceManagement({ onError, canCreate = true }) {
   const [busy, setBusy] = useState(false);
   const [downloadingId, setDownloadingId] = useState(null);
   const [sendingId, setSendingId] = useState(null);
+  const [createOpen, setCreateOpen] = useState(false);
+  const [deletingInvoice, setDeletingInvoice] = useState(null);
+  const [deleteBusy, setDeleteBusy] = useState(false);
+  const [deleteError, setDeleteError] = useState("");
   const [notice, setNotice] = useState("");
   const [noticeKind, setNoticeKind] = useState("error");
 
@@ -47,7 +51,7 @@ export function InvoiceManagement({ onError, canCreate = true }) {
     setBusy(true);
     setNotice("");
     try {
-      await downloadApiFile("/invoices/pdf", {
+      await api("/invoices/pdf?download=false", {
         method: "POST",
         body: JSON.stringify({
           renter_id: Number(renterId),
@@ -60,6 +64,7 @@ export function InvoiceManagement({ onError, canCreate = true }) {
       });
       setNoticeKind("success");
       setNotice("Die PDF-Abrechnung wurde erzeugt und gespeichert.");
+      setCreateOpen(false);
       setInvoices(await api("/invoices"));
     } catch (reason) {
       setNoticeKind("error");
@@ -89,6 +94,7 @@ export function InvoiceManagement({ onError, canCreate = true }) {
       const result = await api(`/invoices/${item.id}/send`, { method: "POST" });
       setNoticeKind("success");
       setNotice(`Abrechnung wurde an ${result.recipient} gesendet.`);
+      setInvoices(await api("/invoices"));
     } catch (reason) {
       setNoticeKind("error");
       setNotice(reason.message);
@@ -97,16 +103,56 @@ export function InvoiceManagement({ onError, canCreate = true }) {
     }
   }
 
+  async function deleteInvoice() {
+    if (!deletingInvoice) return;
+    setDeleteBusy(true);
+    setDeleteError("");
+    try {
+      await api(`/invoices/${deletingInvoice.id}`, { method: "DELETE" });
+      setDeletingInvoice(null);
+      setNoticeKind("success");
+      setNotice("Abrechnung wurde gelöscht.");
+      setInvoices(await api("/invoices"));
+    } catch (reason) {
+      setDeleteError(reason.message);
+    } finally {
+      setDeleteBusy(false);
+    }
+  }
+
+  function openCreate() {
+    setNotice("");
+    setCreateOpen(true);
+  }
+
   const selectedRenter = renters.find((item) => String(item.id) === String(renterId));
 
   return <>
     <PageHeading eyebrow="ABRECHNUNGEN" title="Abrechnungen"
-      description={canCreate ? "Monatliche und jahresbasierte PDF-Abrechnungen mit Verbrauchswerten." : "Ihre von der Verwaltung erstellten Monats- und Jahresabrechnungen."} />
+      description={canCreate ? "Monatliche und jahresbasierte PDF-Abrechnungen mit Verbrauchswerten." : "Ihre von der Verwaltung erstellten Monats- und Jahresabrechnungen."}>
+      {canCreate && <button type="button" className="button button-primary" onClick={openCreate}><FileText size={21} />Neue PDF-Abrechnung</button>}
+    </PageHeading>
     <Notice text={notice} kind={noticeKind} />
 
-    <div className={`management-layout invoice-layout ${canCreate ? "" : "invoice-list-only"}`}>
-      {canCreate && <form className="panel management-form" onSubmit={generate}>
-        <div className="panel-heading"><div><h2>Neue PDF-Abrechnung</h2><p>Kopf- und Fußtext werden mit der jeweiligen Rechnung gespeichert.</p></div><FileText size={23} /></div>
+    <div className="management-layout invoice-layout invoice-list-only">
+      <div className="panel management-list-panel">
+        <div className="panel-heading"><div><h2>{canCreate ? "Erzeugte Abrechnungen" : "Meine Abrechnungen"}</h2><p>{canCreate ? "Gespeicherte PDFs können erneut heruntergeladen werden." : "Von der Verwaltung erstellte PDFs können heruntergeladen werden."}</p></div><span className="count-pill">{invoices.length}</span></div>
+        {loading ? <div className="table-empty">Abrechnungen werden geladen…</div> : <div className="management-list">
+          {invoices.map((item) => <div className="management-row" key={item.id}>
+            <div><strong>{item.renter_name}</strong><span>{item.invoice_type === "monthly" ? `${monthNames[item.month - 1]} ${item.year}` : `Jahr ${item.year}`} · {item.period_start || "—"} bis {item.period_end || "—"}</span><span>Erstellt: {dateTime(item.created_at)}</span></div>
+            <div className="row-actions">
+              {canCreate && <button type="button" className="icon-button" aria-label="Abrechnung per E-Mail senden" title={item.email_sent_at ? "Bereits per E-Mail gesendet" : "Per E-Mail senden"} disabled={sendingId === item.id} onClick={() => sendEmail(item)}><Mail size={21} className={item.email_sent_at ? "invoice-mail-sent" : ""} /></button>}
+              <button type="button" className="icon-button" aria-label="PDF herunterladen" title="Herunterladen" disabled={downloadingId === item.id} onClick={() => download(item)}><Download size={21} /></button>
+              {canCreate && <button type="button" className="icon-button danger-button" aria-label="Abrechnung löschen" title="Abrechnung löschen" onClick={() => { setDeletingInvoice(item); setDeleteError(""); }}><Trash2 size={21} /></button>}
+            </div>
+          </div>)}
+          {!invoices.length && <div className="table-empty">Noch keine Abrechnungen erzeugt.</div>}
+        </div>}
+      </div>
+    </div>
+
+    {canCreate && createOpen && <Modal title="Neue PDF-Abrechnung" description="Kopf- und Fußtext werden mit der jeweiligen Rechnung gespeichert." onClose={() => setCreateOpen(false)} wide>
+      <form className="management-form" onSubmit={generate}>
         <div className="form-grid">
           <label className="field-label">Mieter<select required value={renterId} onChange={(event) => setRenterId(event.target.value)}>
             <option value="">Mieter auswählen</option>{renters.map((renter) => <option value={renter.id} key={renter.id}>{renter.name}</option>)}
@@ -122,22 +168,18 @@ export function InvoiceManagement({ onError, canCreate = true }) {
           <label className="field-label form-span-2">Fußtext<textarea maxLength={2000} value={footerText} onChange={(event) => setFooterText(event.target.value)} placeholder="Freier Text im Fußteil" /></label>
         </div>
         {selectedRenter && <p className="field-help">Wohnzeitraum: {selectedRenter.move_in_date || "nicht gesetzt"} bis {selectedRenter.move_out_date || "heute"}. Die Jahresabrechnung wird auf diesen Zeitraum begrenzt.</p>}
-        <div className="form-actions"><button className="button button-primary" disabled={busy || !renterId}>{busy ? "PDF wird erzeugt…" : <><RefreshCw size={20} />PDF erzeugen und herunterladen</>}</button></div>
-      </form>}
+        <Notice text={notice} kind={noticeKind} />
+        <div className="form-actions"><button className="button button-primary" disabled={busy || !renterId}>{busy ? "PDF wird erzeugt…" : <><RefreshCw size={20} />PDF erzeugen</>}</button></div>
+      </form>
+    </Modal>}
 
-      <div className="panel management-list-panel">
-        <div className="panel-heading"><div><h2>{canCreate ? "Erzeugte Abrechnungen" : "Meine Abrechnungen"}</h2><p>{canCreate ? "Gespeicherte PDFs können erneut heruntergeladen werden." : "Von der Verwaltung erstellte PDFs können heruntergeladen werden."}</p></div><span className="count-pill">{invoices.length}</span></div>
-        {loading ? <div className="table-empty">Abrechnungen werden geladen…</div> : <div className="management-list">
-          {invoices.map((item) => <div className="management-row" key={item.id}>
-            <div><strong>{item.renter_name}</strong><span>{item.invoice_type === "monthly" ? `${monthNames[item.month - 1]} ${item.year}` : `Jahr ${item.year}`} · {item.period_start || "—"} bis {item.period_end || "—"}</span><span>Erstellt: {dateTime(item.created_at)}</span></div>
-            <div className="row-actions">
-              {canCreate && <button type="button" className="icon-button" aria-label="Abrechnung per E-Mail senden" title="Per E-Mail senden" disabled={sendingId === item.id} onClick={() => sendEmail(item)}><Mail size={21} /></button>}
-              <button type="button" className="icon-button" aria-label="PDF herunterladen" title="Herunterladen" disabled={downloadingId === item.id} onClick={() => download(item)}><Download size={21} /></button>
-            </div>
-          </div>)}
-          {!invoices.length && <div className="table-empty">Noch keine Abrechnungen erzeugt.</div>}
-        </div>}
+    {deletingInvoice && <Modal title="Abrechnung löschen" onClose={() => setDeletingInvoice(null)}>
+      <p>Bedenken Sie, dass per Mail gesendete Abrechnung sich auch nach dem löschen im Umlauf befinden</p>
+      <Notice text={deleteError} kind="error" />
+      <div className="form-actions">
+        <button type="button" className="button button-secondary" disabled={deleteBusy} onClick={() => setDeletingInvoice(null)}>Abbrechen</button>
+        <button type="button" className="button button-danger" disabled={deleteBusy} onClick={deleteInvoice}><Trash2 size={19} />{deleteBusy ? "Wird gelöscht…" : "Abrechnung löschen"}</button>
       </div>
-    </div>
+    </Modal>}
   </>;
 }

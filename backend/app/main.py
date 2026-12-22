@@ -2147,6 +2147,7 @@ def _invoice_payload(item: Invoice) -> dict:
         "period_end": _date_payload(item.period_end),
         "filename": item.filename,
         "created_at": _utc(item.created_at).isoformat(),
+        "email_sent_at": _utc(item.email_sent_at).isoformat() if item.email_sent_at else None,
     }
 
 
@@ -2174,6 +2175,7 @@ def create_invoice_pdf(
     data: InvoiceGenerateInput,
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
+    download: bool = True,
 ):
     if user.role != "admin":
         raise HTTPException(status_code=403, detail="Adminrechte erforderlich")
@@ -2225,6 +2227,8 @@ def create_invoice_pdf(
     db.add(invoice)
     db.commit()
     db.refresh(invoice)
+    if not download:
+        return _invoice_payload(invoice)
     return Response(
         content=pdf_content,
         media_type="application/pdf",
@@ -2367,6 +2371,7 @@ def _send_invoice_email(db: Session, item: Invoice) -> dict:
         _log_event(db, "user", f"E-Mail-Versand der Abrechnung {item.id} an {renter.email} fehlgeschlagen: {exc}", level="error", source="email")
         db.commit()
         raise HTTPException(status_code=502, detail="E-Mail konnte nicht gesendet werden. Bitte SMTP-Konfiguration prüfen.") from exc
+    item.email_sent_at = utc_now()
     _log_event(db, "user", f"Abrechnung {item.id} an {renter.email} per E-Mail gesendet", source="email")
     db.commit()
     return {"status": "sent", "recipient": renter.email}
@@ -2382,6 +2387,20 @@ def send_invoice_by_email(
     if item is None:
         raise HTTPException(status_code=404, detail="Abrechnung nicht gefunden")
     return _send_invoice_email(db, item)
+
+
+@app.delete("/api/invoices/{invoice_id}", status_code=204)
+def delete_invoice(
+    invoice_id: int,
+    _admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    item = db.get(Invoice, invoice_id)
+    if item is None:
+        raise HTTPException(status_code=404, detail="Abrechnung nicht gefunden")
+    _log_event(db, "user", f"Abrechnung {item.id} ({item.renter_name}) gelöscht", source="invoices")
+    db.delete(item)
+    db.commit()
 
 
 @app.get("/api/invoices/{invoice_id}/pdf")

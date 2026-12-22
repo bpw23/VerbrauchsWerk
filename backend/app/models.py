@@ -222,3 +222,4 @@ class Invoice(Base):
     filename: Mapped[str] = mapped_column(String(255), default="")
     pdf_content: Mapped[bytes] = mapped_column(LargeBinary)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    email_sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

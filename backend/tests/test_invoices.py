@@ -12,8 +12,10 @@ from app.database import Base
 from app.invoicing import build_invoice_pdf
 from app.main import (
     create_invoice_pdf,
+    delete_invoice,
     download_invoice_pdf,
     list_invoices,
+    send_invoice_by_email,
     update_invoice_settings,
 )
 from app.models import Device, Invoice, MeasurementPoint, Reading, RentalObject, Renter, Site, Tenant, User
@@ -185,3 +187,46 @@ def test_pdf_supports_multiple_objects_and_github_link():
 
     assert pdf.startswith(b"%PDF")
     assert b"https://github.com/bpw23/mieterstrom" in pdf
+
+
+def test_pdf_creation_can_return_metadata_without_download(db):
+    admin, _primary, renter, _device = make_invoice_data(db)
+    result = create_invoice_pdf(InvoiceGenerateInput.model_validate({
+        "renter_id": renter.id, "invoice_type": "monthly", "year": 2024, "month": 1,
+    }), admin, db, download=False)
+
+    assert result["renter_name"] == "Max Muster"
+    assert result["email_sent_at"] is None
+    stored = db.get(Invoice, result["id"])
+    assert stored.pdf_content.startswith(b"%PDF")
+
+
+def test_delete_invoice_removes_stored_pdf(db):
+    admin, _primary, renter, _device = make_invoice_data(db)
+    create_invoice_pdf(InvoiceGenerateInput.model_validate({
+        "renter_id": renter.id, "invoice_type": "monthly", "year": 2024, "month": 1,
+    }), admin, db)
+    invoice_id = list_invoices(user=admin, db=db)[0]["id"]
+
+    delete_invoice(invoice_id, admin, db)
+
+    assert db.get(Invoice, invoice_id) is None
+    assert list_invoices(user=admin, db=db) == []
+
+
+def test_successful_email_marks_invoice_sent(db, monkeypatch):
+    admin, _primary, renter, _device = make_invoice_data(db)
+    renter.email = "max@example.test"
+    db.commit()
+    create_invoice_pdf(InvoiceGenerateInput.model_validate({
+        "renter_id": renter.id, "invoice_type": "monthly", "year": 2024, "month": 1,
+    }), admin, db)
+    item = db.get(Invoice, list_invoices(user=admin, db=db)[0]["id"])
+    monkeypatch.setattr("app.main.send_email", lambda *_args, **_kwargs: None)
+
+    result = send_invoice_by_email(item.id, admin, db)
+
+    assert result["status"] == "sent"
+    db.refresh(item)
+    assert item.email_sent_at is not None
+    assert list_invoices(user=admin, db=db)[0]["email_sent_at"] is not None
