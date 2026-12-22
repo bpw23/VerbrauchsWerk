@@ -129,20 +129,8 @@ def poll_device(device_id: int, session_factory: Callable[[], Session]) -> None:
             if device is None:
                 return
             collected_at = utc_now()
-            collected, failed = _poll_devices(db, [device], collected_at)
+            _poll_devices(db, [device], collected_at)
             device.last_polled_at = collected_at
-            if collected and not failed:
-                add_log(
-                    db, "info",
-                    f"Datenquelle {device.name} erfolgreich abgerufen ({collected} Messwerte)",
-                    "modbus", device,
-                )
-            elif collected and failed:
-                add_log(
-                    db, "warning",
-                    f"Datenquelle {device.name} teilweise abgerufen ({collected} Messwerte, {failed} Fehler)",
-                    "modbus", device,
-                )
             db.commit()
     except Exception as exc:
         logger.exception("Datenquellen-Abruf des Geräts %s fehlgeschlagen", device_id)

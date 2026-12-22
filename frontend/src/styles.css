@@ -54,6 +54,9 @@ button { cursor: pointer; }
 .field-label { color: #495971; display: block; font-size: 13px; font-weight: 650; }
 .field-label input, .field-label select { background: #fff; border: 1px solid #dfe5ec; border-radius: 7px; color: #26364e; display: block; font-size: 14px; font-weight: 450; margin-top: 7px; min-height: 39px; outline: none; padding: 0 11px; transition: box-shadow .15s, border .15s; width: 100%; }
 .field-label input:focus, .field-label select:focus { border-color: #67a895; box-shadow: 0 0 0 3px #287d6919; }
+.meter-number-input-row { align-items: center; display: flex; gap: 8px; margin-top: 7px; }
+.meter-number-input-row input { flex: 1; margin-top: 0; min-width: 0; }
+.meter-camera-button { border: 1px solid #dfe5ec; border-radius: 7px; flex: 0 0 auto; min-height: 39px; min-width: 39px; }
 .compact-label { min-width: 230px; }
 .refresh-note { color: #8995a6; font-size: 12px; padding-bottom: 10px; }
 .stats-grid { display: grid; gap: 15px; grid-template-columns: repeat(3, minmax(0, 1fr)); margin-bottom: 19px; }
@@ -354,6 +357,11 @@ td:first-child { align-items: center; color: #35465e; display: flex; gap: 8px; f
 .management-layout.single-column { grid-template-columns: minmax(0, 1fr); }
 .modal-card-wide { max-width: 1040px; }
 .modal-card .management-form { border: 0; box-shadow: none; padding: 0; }
+.barcode-scanner-content { display: flex; flex-direction: column; gap: 12px; }
+.barcode-scanner-video { background: #17243b; border-radius: 8px; display: block; max-height: 55vh; width: 100%; }
+.barcode-scanner-hint, .barcode-scanner-error { font-size: 13px; line-height: 1.5; margin: 0; }
+.barcode-scanner-hint { color: #77849a; }
+.barcode-scanner-error { color: #a64f49; }
 .button-danger { background: #a64f49; color: #fff; }
 .button-danger:hover:not(:disabled) { background: #8e3f3a; }
 .danger-zone { border-color: #edd7d4; margin-top: 20px; }

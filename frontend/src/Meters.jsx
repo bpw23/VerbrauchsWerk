@@ -4,6 +4,7 @@ import {
   Copy, LineChart, Pencil, Plus, RefreshCw, Trash2, X,
 } from "lucide-react";
 import { api, dateTime } from "./api.js";
+import { MeterNumberField } from "./BarcodeScanner.jsx";
 import { Modal, Notice, PageHeading } from "./Management.jsx";
 import { MeterKindIcon, meterKinds } from "./MeterKind.jsx";
 import { MeterValuesModal } from "./MeterValues.jsx";
@@ -720,7 +721,7 @@ function MeterManager({ onError }) {
     <form className="panel management-form" onSubmit={submit}>
       <div className="form-grid">
         <label className="field-label">Name<input required maxLength={160} value={form.name} onChange={(event) => update("name", event.target.value)} /></label>
-        <label className="field-label">Zählernummer<input required maxLength={100} value={form.meter_number} onChange={(event) => update("meter_number", event.target.value)} /></label>
+        <MeterNumberField value={form.meter_number} onChange={(value) => update("meter_number", value)} />
         <label className="field-label">Installationsdatum<input required type="date" value={form.installation_date || ""} onChange={(event) => update("installation_date", event.target.value)} /></label>
         <label className="field-label">Geeicht für<select required value={form.calibration_years} onChange={(event) => update("calibration_years", Number(event.target.value))}>
           {[1, 2, 3, 4, 5, 6].map((years) => <option value={years} key={years}>{years} {years === 1 ? "Jahr" : "Jahre"}</option>)}

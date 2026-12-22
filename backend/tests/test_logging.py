@@ -129,6 +129,35 @@ def test_unread_count_only_includes_new_data_source_errors(db):
     assert unread_log_count(since=since, _admin=admin, db=db) == {"count": 1}
 
 
+def test_successful_poll_is_not_logged(db, session_factory, monkeypatch):
+    device = make_device(db)
+
+    class FakeResponse:
+        registers = [42]
+
+        def isError(self):
+            return False
+
+    class FakeClient:
+        def __init__(self, *_args, **_kwargs):
+            pass
+
+        def connect(self):
+            return True
+
+        def read_input_registers(self, *_args, **_kwargs):
+            return FakeResponse()
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr("app.modbus.ModbusTcpClient", FakeClient)
+
+    poll_device(device.id, session_factory)
+
+    assert db.scalars(select(LogEntry)).all() == []
+
+
 def test_meter_connection_test_uses_transient_configuration(db, monkeypatch):
     admin = User(username="test-admin", password_hash="x", role="admin")
     db.add(admin)
@@ -154,11 +183,7 @@ def test_meter_connection_test_uses_transient_configuration(db, monkeypatch):
     result = meter_connection_endpoint(data=data, _admin=admin, db=db)
 
     assert result["results"][0]["value"] == 12.5
-    entry = db.scalar(select(LogEntry))
-    assert entry.category == "data_source"
-    assert entry.level == "info"
-    assert entry.device_id is None
-    assert entry.device_name == "Testzähler"
+    assert db.scalars(select(LogEntry)).all() == []
 
 
 def test_read_device_values_decodes_without_persisting(monkeypatch):

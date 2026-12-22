@@ -1122,8 +1122,6 @@ def test_meter_connection(
                 source="modbus",
                 device=device,
             )
-    if not any(result.get("error") for result in results):
-        _log_event(db, "data_source", f"Verbindungstest für {data.name} erfolgreich", level="info", source="modbus", device=device)
     db.commit()
     return {"results": results}
 
