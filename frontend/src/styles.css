@@ -376,6 +376,20 @@ td:first-child { align-items: center; color: #35465e; display: flex; gap: 8px; f
 .database-settings, .update-settings { margin-top: 20px; }
 .database-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .database-stats .mini-stat strong { font-size: 16px; }
+.update-settings { border-color: #cfe2d8; box-shadow: 0 10px 30px #1873470d; }
+.update-settings .panel-heading { align-items: center; gap: 16px; }
+.update-version-grid { display: grid; gap: 12px; grid-template-columns: repeat(2, minmax(0, 1fr)); margin: 18px 0 14px; }
+.update-version-box { background: #ffffffb8; border: 1px solid #dce8e1; border-radius: 9px; padding: 13px 15px; }
+.update-version-box span { color: #77897f; display: block; font-size: 11px; }
+.update-version-box strong { color: #172c3f; display: block; font-family: "Courier New", Courier, monospace; font-size: 22px; letter-spacing: .5px; margin-top: 5px; }
+.update-status { align-items: center; background: #fff; border: 1px solid #dfe8e3; border-radius: 9px; display: flex; gap: 12px; padding: 13px 14px; }
+.update-status > svg { color: #187347; flex: 0 0 auto; }
+.update-status strong { display: block; font-size: 12px; }
+.update-status p { color: #77897f; font-size: 11px; line-height: 1.5; margin: 4px 0 0; }
+.update-status-available { background: #eef7f2; border-color: #cfe5d8; }
+.update-status-error { background: #fff1f0; border-color: #edd7d4; }
+.update-status-error > svg { color: #a64f49; }
+.update-status .button { flex: 0 0 auto; margin-left: auto; text-decoration: none; }
 .update-notice a, .update-settings a { color: inherit; font-weight: 700; }
 .danger-zone .panel-heading { margin-bottom: 12px; }
 .chart-mode-switch { flex: 0 0 auto; }
@@ -388,7 +402,7 @@ td:first-child { align-items: center; color: #35465e; display: flex; gap: 8px; f
 .meter-documentation-field input { flex: 1; margin-top: 0; min-width: 0; }
 .meter-list-identity { min-width: 0; }
 .meter-list-title strong { color: #35465e; display: block; font-size: 13px; }
-.meter-list-number { color: #000; display: block; font-family: "Courier New", Courier, monospace; font-size: 14px; margin-top: 4px; white-space: nowrap; }
+.meter-list-number { color: #000; display: block; font-family: "Courier New", Courier, monospace; font-size: 18px; font-weight: 700; letter-spacing: .5px; margin-top: 4px; white-space: nowrap; }
 .meter-list-meta { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
 .meter-list-meta span, .meter-list-dates > span { color: #8995a6; display: block; font-size: 11px; line-height: 1.45; }
 .meter-list-dates { background: #f7f9fb; border: 1px solid #e7ecf2; border-radius: 7px; display: flex; flex-direction: column; gap: 3px; padding: 7px 9px; }
@@ -427,6 +441,7 @@ td:first-child { align-items: center; color: #35465e; display: flex; gap: 8px; f
 .log-delete-controls { align-items: end; display: flex; flex-wrap: wrap; gap: 10px; padding: 12px 0; }
 .log-delete-controls .field-label { flex: 1 1 320px; margin: 0; }
 .log-delete-controls .button { flex: 0 0 auto; }
+.tenant-last-reading { margin: 0 0 16px; }
 .tenant-reading-warning { margin-top: 16px; }
 .tenant-meter-row .button { flex: 0 0 auto; }
 .reading-admin-controls { align-items: end; display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 16px; }
@@ -435,3 +450,8 @@ td:first-child { align-items: center; color: #35465e; display: flex; gap: 8px; f
 .reading-edit-form h3 { font-size: 14px; margin: 0 0 12px; }
 .reading-admin-table { margin-top: 14px; }
 .reading-admin-table table { min-width: 760px; }
+@media (max-width: 720px) {
+  .update-version-grid { grid-template-columns: 1fr; }
+  .update-status { align-items: flex-start; flex-wrap: wrap; }
+  .update-status .button { margin-left: 34px; }
+}

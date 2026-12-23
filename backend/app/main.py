@@ -1418,8 +1418,23 @@ def create_manual_reading(
     return _reading_result(item, point, reading)
 
 
-def _tenant_meter_payload(item: Device) -> dict:
+def _tenant_meter_payload(item: Device, latest_readings: dict[int, Reading] | None = None) -> dict:
     rental_object = item.site.rental_object
+    latest_readings = latest_readings or {}
+    points = []
+    for point in sorted(item.points, key=lambda point: point.name):
+        if not point.enabled:
+            continue
+        reading = latest_readings.get(point.id)
+        points.append({
+            "id": point.id,
+            "name": point.name,
+            "unit": point.unit,
+            "last_reading": {
+                "timestamp": _utc(reading.timestamp).isoformat(),
+                "value": reading.value,
+            } if reading else None,
+        })
     return {
         "id": item.id,
         "name": item.name,
@@ -1427,11 +1442,7 @@ def _tenant_meter_payload(item: Device) -> dict:
         "kind": item.kind,
         "rental_object": rental_object.name if rental_object else None,
         "site": item.site.name,
-        "points": [{
-            "id": point.id,
-            "name": point.name,
-            "unit": point.unit,
-        } for point in sorted(item.points, key=lambda point: point.name) if point.enabled],
+        "points": points,
     }
 
 
@@ -1458,9 +1469,30 @@ def list_tenant_reading_meters(
             RentalObject.renter_id == user.renter_id,
         )
     )
+    items = db.scalars(query.order_by(Device.name)).unique().all()
+    point_ids = [point.id for item in items for point in item.points if point.enabled]
+    latest_readings = {}
+    if point_ids:
+        ranked_readings = (
+            select(
+                Reading.id.label("id"),
+                func.row_number().over(
+                    partition_by=Reading.point_id,
+                    order_by=(Reading.timestamp.desc(), Reading.id.desc()),
+                ).label("position"),
+            )
+            .where(Reading.point_id.in_(point_ids))
+            .subquery()
+        )
+        readings = db.scalars(
+            select(Reading)
+            .join(ranked_readings, ranked_readings.c.id == Reading.id)
+            .where(ranked_readings.c.position == 1)
+        ).all()
+        latest_readings = {reading.point_id: reading for reading in readings}
     return [
-        _tenant_meter_payload(item)
-        for item in db.scalars(query.order_by(Device.name)).unique().all()
+        _tenant_meter_payload(item, latest_readings)
+        for item in items
     ]
 
 

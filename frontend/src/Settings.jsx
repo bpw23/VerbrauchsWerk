@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Database, Download, Info, Mail, RefreshCw, Send, Settings2, Trash2 } from "lucide-react";
+import { CheckCircle2, Database, Download, ExternalLink, Info, Mail, RefreshCw, Send, Settings2, Trash2 } from "lucide-react";
 import { api, dateTime, downloadApiFile } from "./api.js";
 import { Modal, Notice, PageHeading } from "./Management.jsx";
 
@@ -256,12 +256,15 @@ export function SettingsManagement({ onError, onReset }) {
     </section>
     <section className="panel update-settings">
       <div className="panel-heading"><div><h2>Softwareupdate</h2><p>Prüfung der neuesten Version auf GitHub.</p></div><button type="button" className="button button-secondary" disabled={updateBusy} onClick={checkUpdate}><RefreshCw size={19} className={updateBusy ? "animate-spin" : ""} />Prüfen</button></div>
-      <p className="field-help update-current-version">Aktuelle Version: {updateInfo?.current_version || "wird geladen…"}</p>
+      <div className="update-version-grid">
+        <div className="update-version-box"><span>Installierte Version</span><strong>{updateInfo?.current_version || "…"}</strong></div>
+        <div className="update-version-box"><span>Neueste Version</span><strong>{updateInfo?.latest_version || "…"}</strong></div>
+      </div>
       {updateInfo?.error
-        ? <p className="field-help">{updateInfo.error}</p>
+        ? <div className="update-status update-status-error"><Info size={22} /><div><strong>Prüfung fehlgeschlagen</strong><p>{updateInfo.error}</p></div></div>
         : updateInfo?.available
-          ? <p className="field-help">Version {updateInfo.latest_version} ist verfügbar. <a href={updateInfo.url} target="_blank" rel="noreferrer">Release ansehen</a></p>
-          : <p className="field-help">{updateInfo ? "Keine neue Version verfügbar." : "Update-Status wird geladen…"}</p>}
+          ? <div className="update-status update-status-available"><Download size={22} /><div><strong>Update verfügbar</strong><p>Version {updateInfo.latest_version} kann über das Deploy-Verzeichnis installiert werden.</p></div><a className="button button-secondary" href={updateInfo.url} target="_blank" rel="noreferrer">Release<ExternalLink size={16} /></a></div>
+          : <div className="update-status update-status-current"><CheckCircle2 size={22} /><div><strong>{updateInfo ? "Sie verwenden die neueste Version." : "Update-Status wird geladen…"}</strong><p>{updateInfo ? "Es ist keine neue Version auf GitHub verfügbar." : "Die Versionen werden von GitHub abgerufen."}</p></div></div>}
     </section>
     <section className="panel danger-zone">
       <div className="panel-heading"><div><h2>Datenbank löschen</h2>

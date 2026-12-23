@@ -1,27 +1,27 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# ASCII-only box helper for information and prompts; wraps long lines.
+# Box-drawing helper for information and prompts; wraps long lines.
 box() {
   local w=60
   local text="$1"
-  local bar chunk
-  printf -v bar '%*s' "$((w + 2))" ''
-  bar="+${bar// /-}+"
-  printf '%s\n' "$bar"
+  local fill chunk
+  printf -v fill '%*s' "$((w + 2))" ''
+  fill="${fill// /─}"
+  printf '┌%s┐\n' "$fill"
   while (( ${#text} > w )); do
     chunk="${text:0:w}"
     if [[ "$chunk" == *" "* ]]; then
       chunk="${chunk% *}"
     fi
-    printf '| %-*s |\n' "$w" "$chunk"
+    printf '│ %-*s │\n' "$w" "$chunk"
     text="${text#"$chunk"}"
     text="${text# }"
   done
   if [[ -n "$text" ]]; then
-    printf '| %-*s |\n' "$w" "$text"
+    printf '│ %-*s │\n' "$w" "$text"
   fi
-  printf '%s\n' "$bar"
+  printf '└%s┘\n' "$fill"
 }
 
 box_err() {
@@ -136,3 +136,4 @@ fi
 box "Service nginx: restarted and active."
 
 box "Update completed ($PACKAGE_MODE). Backend service mieterstrom and nginx were restarted and verified; frontend files were updated; the database was not changed."
+box "Please note: The application restart may take a few minutes. Wait before opening the portal."

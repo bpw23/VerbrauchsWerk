@@ -18,7 +18,7 @@ from app.main import (
     list_tenant_reading_meters,
     update_reading,
 )
-from app.models import Reading, RentalObject, Renter, Site, Tenant, User
+from app.models import MeasurementPoint, Reading, RentalObject, Renter, Site, Tenant, User
 from app.schemas import ManualReadingInput, MeterInput, ReadingUpdateInput
 
 
@@ -77,6 +77,39 @@ def test_tenant_can_list_and_create_reading_for_enabled_manual_meter(db):
     )
     assert result["value"] == 123.45
     assert result["timestamp"] == "2026-01-15T09:30:00+00:00"
+
+
+def test_tenant_sees_latest_reading_for_each_point(db):
+    admin, tenant_user, _renter, meter = make_meter(db)
+    first_point_id = meter["points"][0]["id"]
+    second_point = MeasurementPoint(
+        device_id=meter["id"], name="Volumen", unit="m³", enabled=True,
+    )
+    db.add(second_point)
+    db.commit()
+    for point_id, timestamp, value in [
+        (first_point_id, "2026-01-15T10:30:00+00:00", 100),
+        (second_point.id, "2026-02-01T10:30:00+00:00", 50),
+        (first_point_id, "2026-01-20T10:30:00+00:00", 110),
+    ]:
+        create_manual_reading(
+            meter["id"],
+            ManualReadingInput.model_validate({
+                "point_id": point_id, "timestamp": timestamp, "value": value,
+            }),
+            admin,
+            db,
+        )
+
+    visible = list_tenant_reading_meters(user=tenant_user, db=db)
+    points = {point["name"]: point for point in visible[0]["points"]}
+
+    assert points["Wirkenergie"]["last_reading"] == {
+        "timestamp": "2026-01-20T10:30:00+00:00", "value": 110.0,
+    }
+    assert points["Volumen"]["last_reading"] == {
+        "timestamp": "2026-02-01T10:30:00+00:00", "value": 50.0,
+    }
 
 
 def test_tenant_cannot_read_disabled_or_foreign_meter(db):

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
-import { ClipboardPlus, RefreshCw } from "lucide-react";
-import { api } from "./api.js";
+import { ClipboardPlus, Info, RefreshCw } from "lucide-react";
+import { api, dateTime } from "./api.js";
 import { Modal, Notice, PageHeading } from "./Management.jsx";
 
 const readingWarning = "Bitte Zählernummer und Messwert erneut überprüfen. Einmal eingetragene Messwerte können vom Mieter nicht mehr geändert werden.";
@@ -50,6 +50,14 @@ function TenantReadingModal({ meter, onClose, onSaved }) {
 
   return <Modal title={`Ablesen · ${meter.name}`} description={`Zählernummer ${meter.meter_number || "—"}`} onClose={onClose}>
     {points.length ? <form className="management-form" onSubmit={save}>
+      <div className="info-card tenant-last-reading">
+        <Info size={20} />
+        <div><strong>Letzter Messwert · {selectedPoint?.name}</strong>
+          <p>{selectedPoint?.last_reading
+            ? <>{Number(selectedPoint.last_reading.value).toLocaleString("de-DE", { maximumFractionDigits: 6 })} {selectedPoint.unit} am {dateTime(selectedPoint.last_reading.timestamp)}</>
+            : "Für diesen Messpunkt sind noch keine Messwerte vorhanden."}</p>
+        </div>
+      </div>
       <div className="form-grid">
         <label className="field-label">Zählernummer<input readOnly value={meter.meter_number || ""} /></label>
         <label className="field-label">Messpunkt<select required autoFocus value={pointId} onChange={(event) => setPointId(event.target.value)}>
@@ -91,7 +99,7 @@ export function TenantReadingManagement({ onError }) {
   useEffect(() => { load(); }, [load]);
 
   return <>
-    <PageHeading eyebrow="MITERABLESUNG" title="Ablesen" description="Freigegebene Ablesezähler und Ihre Messwerte." />
+    <PageHeading eyebrow="MIETERABLESUNG" title="Zähler ablesen" description="Freigegebene Ablesezähler und Ihre Messwerte." />
     <Notice text={notice} kind="success" />
     <div className="panel management-list-panel">
       <div className="panel-heading"><div><h2>Ihre Zähler</h2><p>Wählen Sie einen Zähler aus, um einen Messwert zu erfassen.</p></div><span className="count-pill">{meters.length}</span></div>
