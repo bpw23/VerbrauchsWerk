@@ -490,7 +490,7 @@ function Dashboard({ onError }) {
     for (const meter of meters) {
       if (meterFilter !== "all" && String(meter.id) !== meterFilter) continue;
       for (const point of meter.points || []) {
-        if (["kwh", "kvarh"].includes(point.unit?.toLowerCase()) || /energie|verbrauch/i.test(point.name)) ensure(point, meter);
+        if (["kwh", "kvarh"].includes((point.unit || "").trim().toLowerCase()) || /energie|verbrauch|energy/i.test(point.name)) ensure(point, meter);
       }
     }
     for (const row of monthly) {

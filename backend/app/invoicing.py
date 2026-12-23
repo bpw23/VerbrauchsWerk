@@ -51,6 +51,24 @@ def _status_text(row: dict) -> str:
     return "unvollständig"
 
 
+def _invoice_totals(rows: list[dict]) -> list[dict]:
+    totals = {}
+    for row in rows:
+        value = row.get("value")
+        if value is None or row.get("reset"):
+            continue
+        unit = (row.get("unit") or "").strip()
+        key = unit.casefold()
+        total = totals.setdefault(key, {
+            "unit": unit,
+            "value": 0.0,
+            "complete": True,
+        })
+        total["value"] += value
+        total["complete"] = total["complete"] and bool(row.get("complete"))
+    return list(totals.values())
+
+
 def build_invoice_pdf(data: dict) -> bytes:
     yearly = data["invoice_type"] == "yearly"
     pagesize = A4
@@ -72,6 +90,9 @@ def build_invoice_pdf(data: dict) -> bytes:
     )
     cell_style = ParagraphStyle(
         "InvoiceCell", parent=small, fontSize=7, leading=9,
+    )
+    total_cell_style = ParagraphStyle(
+        "InvoiceTotalCell", parent=cell_style, fontName="Helvetica-Bold",
     )
     object_style = ParagraphStyle(
         "InvoiceObject", parent=small, fontSize=10, leading=12,
@@ -154,6 +175,7 @@ def build_invoice_pdf(data: dict) -> bytes:
         story.append(Spacer(1, 2 * mm))
 
         table_data = [headers]
+        total_row_indexes = []
         for row in object_rows:
             values = [
                 f"{row.get('device', '')} / {row.get('meter_number', '')}",
@@ -170,12 +192,26 @@ def build_invoice_pdf(data: dict) -> bytes:
                 Paragraph(_text(value), cell_style) if index < 2 else value
                 for index, value in enumerate(values)
             ])
+        for total in _invoice_totals(object_rows):
+            values = ["Summe", "alle Zähler / Messpunkte"]
+            if yearly:
+                values.append("Gesamt")
+            values.extend([
+                _value_text(total["value"]),
+                total["unit"],
+                "vollständig" if total["complete"] else "vorläufig",
+            ])
+            table_data.append([
+                Paragraph(_text(value), total_cell_style) if index < 2 else value
+                for index, value in enumerate(values)
+            ])
+            total_row_indexes.append(len(table_data) - 1)
         if not object_rows:
             empty_row = ["Keine Verbrauchsdaten für den ausgewählten Zeitraum."] + [""] * (len(headers) - 1)
             table_data.append(empty_row)
 
         table = Table(table_data, colWidths=widths, repeatRows=1)
-        table.setStyle(TableStyle([
+        table_style = [
             ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#eaf4f0")),
             ("TEXTCOLOR", (0, 0), (-1, 0), colors.HexColor("#287d69")),
             ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
@@ -186,7 +222,13 @@ def build_invoice_pdf(data: dict) -> bytes:
             ("VALIGN", (0, 0), (-1, -1), "TOP"),
             ("TOPPADDING", (0, 0), (-1, -1), 4),
             ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
-        ]))
+        ]
+        for row_index in total_row_indexes:
+            table_style.extend([
+                ("FONTNAME", (0, row_index), (-1, row_index), "Helvetica-Bold"),
+                ("BACKGROUND", (0, row_index), (-1, row_index), colors.HexColor("#f3f7f5")),
+            ])
+        table.setStyle(TableStyle(table_style))
         story.append(table)
         story.append(Spacer(1, 5 * mm))
 

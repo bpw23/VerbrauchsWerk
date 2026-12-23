@@ -9,8 +9,9 @@ from sqlalchemy.orm import Session
 os.environ.setdefault("SECRET_KEY", "test-secret-key-with-at-least-32-characters")
 
 from app.database import Base
-from app.invoicing import build_invoice_pdf
+from app.invoicing import _invoice_totals, build_invoice_pdf
 from app.main import (
+    _invoice_rows,
     create_invoice_pdf,
     delete_invoice,
     download_invoice_pdf,
@@ -230,3 +231,42 @@ def test_successful_email_marks_invoice_sent(db, monkeypatch):
     db.refresh(item)
     assert item.email_sent_at is not None
     assert list_invoices(user=admin, db=db)[0]["email_sent_at"] is not None
+
+
+def test_invoice_rows_contain_monthly_consumption(db):
+    admin, _primary, renter, _device = make_invoice_data(db)
+
+    rows, _start, _end, _objects = _invoice_rows(db, admin, renter, 2024, 1)
+
+    assert len(rows) == 1
+    assert rows[0]["value"] == 50
+    assert rows[0]["complete"] is True
+    assert rows[0]["unit"] == "kWh"
+
+
+def test_invoice_rows_normalize_energy_unit_and_name(db):
+    admin, _primary, renter, device = make_invoice_data(db)
+    point = device.points[0]
+    point.name = "Energy"
+    point.unit = " KWh "
+    db.commit()
+
+    rows, _start, _end, _objects = _invoice_rows(db, admin, renter, 2024, 1)
+
+    assert len(rows) == 1
+    assert rows[0]["value"] == 50
+
+
+def test_invoice_totals_are_grouped_by_unit_and_ignore_resets():
+    totals = _invoice_totals([
+        {"value": 10, "unit": "kWh", "complete": True},
+        {"value": 5, "unit": " kwh ", "complete": False},
+        {"value": 100, "unit": "kWh", "reset": True},
+        {"value": 2, "unit": "kVArh", "complete": True},
+        {"value": None, "unit": "kWh", "complete": False},
+    ])
+
+    assert totals == [
+        {"unit": "kWh", "value": 15, "complete": False},
+        {"unit": "kVArh", "value": 2, "complete": True},
+    ]

@@ -425,3 +425,72 @@ def test_meter_values_are_complete_ordered_and_renter_scoped(db):
     db.add(other)
     db.commit()
     assert list_meter_values(device.id, other, db) == []
+
+
+def test_replacing_modbus_meter_point_preserves_readings(db):
+    admin, _user, rental_object = make_object(db)
+    register = {
+        "address": 72, "function": "input", "data_type": "float32",
+    }
+    meter = create_meter(meter_input(
+        rental_object,
+        meter_definition=None,
+        points=[{"name": "Wirkenergie", "register": register, "unit": "kWh"}],
+    ), admin, db)
+    point_id = meter["points"][0]["id"]
+    reading = Reading(
+        point_id=point_id,
+        timestamp=datetime(2024, 1, 10, tzinfo=timezone.utc),
+        value=150,
+    )
+    db.add(reading)
+    db.commit()
+    reading_id = reading.id
+
+    update_meter(meter["id"], meter_input(
+        rental_object,
+        meter_definition=None,
+        points=[{
+            "name": "Energy",
+            "register": register,
+            "unit": "kWh",
+        }],
+    ), admin, db)
+
+    updated = db.get(Device, meter["id"])
+    assert len(updated.points) == 1
+    assert updated.points[0].id == point_id
+    assert updated.points[0].name == "Energy"
+    assert db.get(Reading, reading_id).point_id == point_id
+
+
+def test_replacing_manual_meter_point_preserves_readings(db):
+    admin, _user, rental_object = make_object(db)
+    meter = create_meter(meter_input(
+        rental_object,
+        meter_definition=None,
+        reading_mode="manual",
+        host="",
+        points=[{"name": "Wirkenergie", "unit": "kWh"}],
+    ), admin, db)
+    point_id = meter["points"][0]["id"]
+    reading = Reading(
+        point_id=point_id,
+        timestamp=datetime(2024, 1, 10, tzinfo=timezone.utc),
+        value=150,
+    )
+    db.add(reading)
+    db.commit()
+    reading_id = reading.id
+
+    update_meter(meter["id"], meter_input(
+        rental_object,
+        meter_definition=None,
+        reading_mode="manual",
+        host="",
+        points=[{"name": "Energy", "unit": "kWh"}],
+    ), admin, db)
+
+    updated = db.get(Device, meter["id"])
+    assert updated.points[0].id == point_id
+    assert db.get(Reading, reading_id).point_id == point_id

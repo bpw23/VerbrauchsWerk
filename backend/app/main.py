@@ -389,6 +389,71 @@ def _assign_meters(db: Session, rental_object_id: int, meter_ids: list[int]) -> 
     db.flush()
 
 
+def _point_name_key(point) -> str:
+    return point.name.strip().casefold()
+
+
+def _point_register_key(point) -> tuple[str, int] | None:
+    register = point.register
+    if register is None:
+        return None
+    if isinstance(register, dict):
+        return register.get("function", "input"), register.get("address")
+    return register.function, register.address
+
+
+def _preserve_point_identity(
+    original_points: list[MeasurementPoint],
+    point_inputs: list[PointInput],
+) -> list[PointInput]:
+    """Reuse IDs for replaced points so their readings are not cascade-deleted."""
+    retained_ids = {point.id for point in point_inputs if point.id is not None}
+    remaining_points = [point for point in original_points if point.id not in retained_ids]
+    remaining_inputs = [point for point in point_inputs if point.id is None]
+    replacements: dict[int, int] = {}
+
+    def match_unique(key_function) -> None:
+        nonlocal remaining_points, remaining_inputs
+        for point_input in list(remaining_inputs):
+            key = key_function(point_input)
+            if key is None:
+                continue
+            candidates = [
+                point for point in remaining_points
+                if key_function(point) == key
+            ]
+            if len(candidates) != 1:
+                continue
+            replacements[id(point_input)] = candidates[0].id
+            remaining_points.remove(candidates[0])
+            remaining_inputs.remove(point_input)
+
+    match_unique(_point_name_key)
+    match_unique(_point_register_key)
+
+    # Manual points have no register identity. If a profile correction renames
+    # the only point, the unit can preserve its history without guessing at a
+    # different Modbus register.
+    if len(remaining_points) == 1 and len(remaining_inputs) == 1:
+        old_point = remaining_points[0]
+        new_point = remaining_inputs[0]
+        old_unit = (old_point.unit or "").strip().casefold()
+        new_unit = (new_point.unit or "").strip().casefold()
+        if (
+            old_point.register is None
+            and new_point.register is None
+            and old_unit
+            and old_unit == new_unit
+        ):
+            replacements[id(new_point)] = old_point.id
+
+    return [
+        point.model_copy(update={"id": replacements[id(point)]})
+        if point.id is None and id(point) in replacements else point
+        for point in point_inputs
+    ]
+
+
 def _sync_meter_points(db: Session, device: Device, point_inputs: list[PointInput] | None) -> None:
     if point_inputs is None:
         return
@@ -398,6 +463,7 @@ def _sync_meter_points(db: Session, device: Device, point_inputs: list[PointInpu
         if device.reading_mode == "manual" and point_data.register is not None:
             raise HTTPException(status_code=400, detail="Manuelle Messpunkte dürfen kein Modbus-Register enthalten")
     original_points = list(device.points)
+    point_inputs = _preserve_point_identity(original_points, point_inputs)
     saved_ids = set()
     seen_point_ids = set()
     seen_point_names = set()
@@ -1658,9 +1724,10 @@ def monthly_consumption(
     query = _readings_query(user).where(
         Reading.timestamp < _db_datetime(end, db),
         or_(
-            MeasurementPoint.unit.in_(["kWh", "kVArh", "kwh", "kvarh"]),
+            func.lower(func.trim(MeasurementPoint.unit)).in_(["kwh", "kvarh"]),
             MeasurementPoint.name.ilike("%energie%"),
             MeasurementPoint.name.ilike("%verbrauch%"),
+            MeasurementPoint.name.ilike("%energy%"),
         ),
     )
     if tenant_id is not None:
@@ -2055,10 +2122,12 @@ def _invoice_period(renter: Renter, year: int, month: int | None) -> tuple[date,
 
 
 def _is_energy_point(point: MeasurementPoint) -> bool:
+    name = point.name.casefold()
     return (
-        point.unit in ["kWh", "kVArh", "kwh", "kvarh"]
-        or "energie" in point.name.lower()
-        or "verbrauch" in point.name.lower()
+        (point.unit or "").strip().casefold() in {"kwh", "kvarh"}
+        or "energie" in name
+        or "verbrauch" in name
+        or "energy" in name
     )
 
 
