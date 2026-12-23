@@ -158,6 +158,8 @@ popd >/dev/null
 rm -rf "$WEB_DIR/assets"
 cp -a "$APP_DIR/frontend/dist/." "$WEB_DIR/"
 chown -R root:root "$WEB_DIR"
+# nginx runs as www-data and must not inherit the backend's restrictive umask.
+chmod -R a+rX "$WEB_DIR"
 
 box "Restarting backend service mieterstrom ..."
 if ! systemctl restart mieterstrom; then

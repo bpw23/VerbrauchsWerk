@@ -450,6 +450,9 @@ td:first-child { align-items: center; color: #35465e; display: flex; gap: 8px; f
   .meter-values-zoom { grid-template-columns: 1fr; }
 }
 .settings-form { display: flex; flex-direction: column; gap: 20px; }
+.settings-section-nav { margin-bottom: 20px; max-width: 360px; }
+.invoice-text-blocks-heading { align-items: center; gap: 12px; margin-top: 20px; }
+.invoice-text-blocks-heading .button { flex: 0 0 auto; }
 .text-block-editor { border-top: 1px solid #e7ecf2; margin-top: 16px; padding-top: 16px; }
 .text-block-editor .form-grid { margin-top: 12px; }
 .settings-save-actions { margin-top: 0; }

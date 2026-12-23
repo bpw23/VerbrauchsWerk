@@ -88,6 +88,8 @@ popd >/dev/null
 rm -rf "$WEB_DIR/assets"
 cp -a "$APP_DIR/frontend/dist/." "$WEB_DIR/"
 chown -R root:root "$WEB_DIR"
+# nginx runs as www-data and must be able to read the published files.
+chmod -R a+rX "$WEB_DIR"
 
 install -m 0644 "$SCRIPT_DIR/deploy/mieterstrom.service" /etc/systemd/system/mieterstrom.service
 install -m 0440 "$SCRIPT_DIR/deploy/mieterstrom-update.sudoers" /etc/sudoers.d/mieterstrom-update
