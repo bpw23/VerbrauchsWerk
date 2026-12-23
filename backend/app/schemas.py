@@ -351,6 +351,21 @@ class UserUpdateInput(UserFields):
     password: str | None = Field(default=None, min_length=12, max_length=1024)
 
 
+class InvoiceTextBlockInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(min_length=1, max_length=160)
+    text: str = Field(min_length=1, max_length=2000)
+    position: Literal["header", "footer"] = "header"
+
+    @field_validator("name", "text")
+    @classmethod
+    def validate_not_blank(cls, value):
+        if not value.strip():
+            raise ValueError("Textbaustein darf nicht leer sein")
+        return value
+
+
 class InvoiceSettingsInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -363,6 +378,7 @@ class InvoiceSettingsInput(BaseModel):
     admin_email: str = Field(default="", max_length=255)
     auto_monthly_invoices: bool = False
     auto_yearly_invoices: bool = False
+    invoice_text_blocks: list[InvoiceTextBlockInput] = Field(default_factory=list)
     smtp_host: str | None = Field(default=None, max_length=255)
     smtp_port: int | None = Field(default=None, ge=1, le=65535)
     smtp_username: str | None = Field(default=None, max_length=255)

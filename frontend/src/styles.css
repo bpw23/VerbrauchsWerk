@@ -450,6 +450,8 @@ td:first-child { align-items: center; color: #35465e; display: flex; gap: 8px; f
   .meter-values-zoom { grid-template-columns: 1fr; }
 }
 .settings-form { display: flex; flex-direction: column; gap: 20px; }
+.text-block-editor { border-top: 1px solid #e7ecf2; margin-top: 16px; padding-top: 16px; }
+.text-block-editor .form-grid { margin-top: 12px; }
 .settings-save-actions { margin-top: 0; }
 .mail-settings-actions { margin-top: 14px; }
 .smtp-password-info-trigger { margin-top: 14px; }

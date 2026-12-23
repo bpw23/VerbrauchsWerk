@@ -31,6 +31,7 @@ export function InvoiceManagement({ onError, canCreate = true }) {
   const [month, setMonth] = useState(String(new Date().getMonth() + 1));
   const [headerText, setHeaderText] = useState("");
   const [footerText, setFooterText] = useState("");
+  const [textBlocks, setTextBlocks] = useState([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [downloadingId, setDownloadingId] = useState(null);
@@ -46,11 +47,14 @@ export function InvoiceManagement({ onError, canCreate = true }) {
 
   const load = useCallback(async () => {
     try {
-      const [renterItems, invoiceItems] = await Promise.all([
-        canCreate ? api("/consumption/renters") : Promise.resolve([]), api("/invoices"),
+      const [renterItems, invoiceItems, invoiceSettings] = await Promise.all([
+        canCreate ? api("/consumption/renters") : Promise.resolve([]),
+        api("/invoices"),
+        canCreate ? api("/invoice-settings") : Promise.resolve(null),
       ]);
       setRenters(renterItems);
       setInvoices(invoiceItems);
+      setTextBlocks(invoiceSettings?.invoice_text_blocks || []);
       setRenterId((current) => current || String(renterItems[0]?.id || ""));
     } catch (reason) {
       onError(reason.message);
@@ -154,6 +158,16 @@ export function InvoiceManagement({ onError, canCreate = true }) {
     }
   }
 
+  function insertTextBlock(target, indexValue) {
+    if (indexValue === "") return;
+    const block = textBlocks[Number(indexValue)];
+    if (!block?.text) return;
+    const update = target === "header" ? setHeaderText : setFooterText;
+    update((current) => current.trim()
+      ? `${current.replace(/\s+$/, "")}\n\n${block.text}`
+      : block.text);
+  }
+
   function openCreate() {
     setNotice("");
     setCreateOpen(true);
@@ -245,8 +259,20 @@ export function InvoiceManagement({ onError, canCreate = true }) {
           <label className="field-label">Monat<select required disabled={invoiceType === "yearly"} value={month} onChange={(event) => setMonth(event.target.value)}>
             {monthNames.map((name, index) => <option value={index + 1} key={name}>{name}</option>)}
           </select></label>
-          <label className="field-label form-span-2">Kopftext<textarea maxLength={2000} value={headerText} onChange={(event) => setHeaderText(event.target.value)} placeholder="Freier Text im Kopftext" /></label>
-          <label className="field-label form-span-2">Fußtext<textarea maxLength={2000} value={footerText} onChange={(event) => setFooterText(event.target.value)} placeholder="Freier Text im Fußteil" /></label>
+          <div className="field-label form-span-2">Kopftext
+            <textarea aria-label="Kopftext" maxLength={2000} value={headerText} onChange={(event) => setHeaderText(event.target.value)} placeholder="Freier Text im Kopftext" />
+            <select aria-label="Textbaustein für Kopftext übernehmen" value="" onChange={(event) => insertTextBlock("header", event.target.value)}>
+              <option value="">Textbaustein anfügen…</option>
+              {textBlocks.map((block, index) => block.position === "header" ? <option value={index} key={index}>{block.name}</option> : null)}
+            </select>
+          </div>
+          <div className="field-label form-span-2">Fußtext
+            <textarea aria-label="Fußtext" maxLength={2000} value={footerText} onChange={(event) => setFooterText(event.target.value)} placeholder="Freier Text im Fußteil" />
+            <select aria-label="Textbaustein für Fußtext übernehmen" value="" onChange={(event) => insertTextBlock("footer", event.target.value)}>
+              <option value="">Textbaustein anfügen…</option>
+              {textBlocks.map((block, index) => block.position === "footer" ? <option value={index} key={index}>{block.name}</option> : null)}
+            </select>
+          </div>
         </div>
         {selectedRenter && <p className="field-help">Wohnzeitraum: {selectedRenter.move_in_date || "nicht gesetzt"} bis {selectedRenter.move_out_date || "heute"}. Die Jahresabrechnung wird auf diesen Zeitraum begrenzt.</p>}
         <Notice text={notice} kind={noticeKind} />

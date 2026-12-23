@@ -29,6 +29,7 @@ from .models import (
 from .modbus import poll_device, read_device_values
 from .updater import UpdateJobManager
 from .invoicing import APP_VERSION, MONTH_NAMES, build_invoice_pdf
+from .text_blocks import DEFAULT_INVOICE_TEXT_BLOCKS
 from .schemas import (
     AdminSetupInput,
     ConfigurationInput,
@@ -1995,11 +1996,21 @@ def monthly_consumption(
 def _invoice_settings(db: Session, create: bool = False) -> InvoiceSettings:
     item = db.get(InvoiceSettings, 1)
     if item is None:
-        item = InvoiceSettings(id=1)
+        item = InvoiceSettings(
+            id=1,
+            invoice_text_blocks=[dict(block) for block in DEFAULT_INVOICE_TEXT_BLOCKS],
+        )
         if create:
             db.add(item)
             db.flush()
     return item
+
+
+def _invoice_text_blocks(item: InvoiceSettings) -> list[dict]:
+    blocks = item.invoice_text_blocks
+    if blocks is None:
+        blocks = DEFAULT_INVOICE_TEXT_BLOCKS
+    return [dict(block) for block in blocks]
 
 
 def _invoice_settings_payload(item: InvoiceSettings) -> dict:
@@ -2013,6 +2024,7 @@ def _invoice_settings_payload(item: InvoiceSettings) -> dict:
         "admin_email": item.admin_email or "",
         "auto_monthly_invoices": bool(item.auto_monthly_invoices),
         "auto_yearly_invoices": bool(item.auto_yearly_invoices),
+        "invoice_text_blocks": _invoice_text_blocks(item),
         "email_greeting": item.email_greeting or "Mit freundlichen Grüßen",
         "email_name": item.email_name or "VerbrauchsWerk",
         **smtp_settings_payload(item),

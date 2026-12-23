@@ -17,11 +17,12 @@ from app.main import (
     create_invoice_pdf,
     delete_invoice,
     download_invoice_pdf,
+    get_invoice_settings,
     list_invoices,
     send_invoice_by_email,
     update_invoice_settings,
 )
-from app.models import Device, Invoice, MeasurementPoint, Reading, RentalObject, Renter, Site, Tenant, User
+from app.models import Device, Invoice, InvoiceSettings, MeasurementPoint, Reading, RentalObject, Renter, Site, Tenant, User
 from app.schemas import InvoiceGenerateInput, InvoiceSettingsInput
 
 
@@ -98,6 +99,38 @@ def test_settings_and_monthly_pdf_are_stored_and_downloadable(db):
     assert stored.footer_text == "Footer-Text"
     downloaded = download_invoice_pdf(stored.id, admin, db)
     assert downloaded.body == response.body
+
+
+def test_invoice_text_blocks_have_defaults_and_can_be_updated(db):
+    admin, _primary, _renter, _device = make_invoice_data(db)
+    db.add(InvoiceSettings(id=1, invoice_text_blocks=None))
+    db.commit()
+
+    defaults = get_invoice_settings(admin, db)["invoice_text_blocks"]
+    assert len(defaults) >= 3
+    assert any(
+        block["text"].startswith("Diese Verbrauchsinformation")
+        for block in defaults
+    )
+
+    custom_blocks = [
+        {"name": "Mein Kopf", "text": "Individueller Kopftext", "position": "header"},
+        {"name": "Mein Fuß", "text": "Individueller Fußtext", "position": "footer"},
+    ]
+    saved = update_invoice_settings(
+        InvoiceSettingsInput.model_validate({"invoice_text_blocks": custom_blocks}),
+        admin,
+        db,
+    )
+    assert saved["invoice_text_blocks"] == custom_blocks
+    assert get_invoice_settings(admin, db)["invoice_text_blocks"] == custom_blocks
+
+    cleared = update_invoice_settings(
+        InvoiceSettingsInput.model_validate({"invoice_text_blocks": []}),
+        admin,
+        db,
+    )
+    assert cleared["invoice_text_blocks"] == []
 
 
 def test_yearly_pdf_uses_rental_period_and_rejects_outside_month(db):

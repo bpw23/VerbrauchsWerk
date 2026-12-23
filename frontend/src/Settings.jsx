@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { CheckCircle2, Database, Download, ExternalLink, Info, Mail, RefreshCw, Send, Settings2, Trash2 } from "lucide-react";
+import { CheckCircle2, Database, Download, ExternalLink, Info, Mail, Plus, RefreshCw, Send, Settings2, Trash2 } from "lucide-react";
 import { api, dateTime, downloadApiFile } from "./api.js";
 import { Modal, Notice, PageHeading } from "./Management.jsx";
 
@@ -13,6 +13,7 @@ const emptySettings = {
   admin_email: "",
   auto_monthly_invoices: false,
   auto_yearly_invoices: false,
+  invoice_text_blocks: [],
   smtp_host: "",
   smtp_port: 25,
   smtp_username: "",
@@ -95,6 +96,31 @@ export function SettingsManagement({ onError, onReset }) {
 
   function update(field, value) {
     setSettings((current) => ({ ...current, [field]: value }));
+  }
+
+  function updateTextBlock(index, field, value) {
+    setSettings((current) => ({
+      ...current,
+      invoice_text_blocks: (current.invoice_text_blocks || []).map((block, blockIndex) =>
+        blockIndex === index ? { ...block, [field]: value } : block),
+    }));
+  }
+
+  function addTextBlock() {
+    setSettings((current) => ({
+      ...current,
+      invoice_text_blocks: [
+        ...(current.invoice_text_blocks || []),
+        { name: "", text: "", position: "header" },
+      ],
+    }));
+  }
+
+  function removeTextBlock(index) {
+    setSettings((current) => ({
+      ...current,
+      invoice_text_blocks: (current.invoice_text_blocks || []).filter((_block, blockIndex) => blockIndex !== index),
+    }));
   }
 
   async function save(event) {
@@ -237,6 +263,26 @@ export function SettingsManagement({ onError, onReset }) {
           <div className="form-actions">
             <button type="submit" className="button button-primary" disabled={busy}>{busy ? "Speichern…" : "Abrechnungseinstellungen speichern"}</button>
           </div>
+        </section>
+
+        <section className="panel invoice-text-blocks-card">
+          <div className="panel-heading"><div><h2>Textbausteine für Abrechnungen</h2>
+            <p>Standardtexte für Kopf- und Fußtext im Abrechnungsdialog.</p></div><Settings2 size={23} /></div>
+          <div className="form-actions">
+            <button type="button" className="button button-secondary" onClick={addTextBlock}><Plus size={19} />Neuen Textbaustein anlegen</button>
+          </div>
+          {(settings.invoice_text_blocks || []).map((block, index) => <div className="text-block-editor" key={index}>
+            <div className="panel-heading settings-subheading"><div><h3>Baustein {index + 1}</h3></div>
+              <button type="button" className="icon-button danger-button" aria-label={`Textbaustein ${index + 1} löschen`} title="Textbaustein löschen" onClick={() => removeTextBlock(index)}><Trash2 size={19} /></button>
+            </div>
+            <div className="form-grid">
+              <label className="field-label">Name<input required maxLength={160} value={block.name} onChange={(event) => updateTextBlock(index, "name", event.target.value)} /></label>
+              <label className="field-label">Position<select value={block.position} onChange={(event) => updateTextBlock(index, "position", event.target.value)}><option value="header">Oben (Kopftext)</option><option value="footer">Unten (Fußtext)</option></select></label>
+              <label className="field-label form-span-2">Text<textarea required maxLength={2000} value={block.text} onChange={(event) => updateTextBlock(index, "text", event.target.value)} /></label>
+            </div>
+          </div>)}
+          {!settings.invoice_text_blocks?.length && <p className="field-help">Noch keine Textbausteine angelegt.</p>}
+          <div className="form-actions"><button type="submit" className="button button-primary" disabled={busy}>{busy ? "Speichern…" : "Textbausteine speichern"}</button></div>
         </section>
 
         <section className="panel mail-settings-card">

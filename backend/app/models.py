@@ -202,6 +202,7 @@ class InvoiceSettings(Base):
     smtp_from: Mapped[str | None] = mapped_column(String(255), nullable=True)
     email_greeting: Mapped[str | None] = mapped_column(String(255), nullable=True)
     email_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    invoice_text_blocks: Mapped[list[dict] | None] = mapped_column(JSON, default=list, nullable=True)
 
 
 class Invoice(Base):
