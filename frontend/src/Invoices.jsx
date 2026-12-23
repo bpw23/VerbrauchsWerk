@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Download, FileText, Mail, RefreshCw, Trash2 } from "lucide-react";
 import { api, dateTime, downloadApiFile } from "./api.js";
 import { Modal, Notice, PageHeading } from "./Management.jsx";
@@ -8,9 +8,23 @@ const monthNames = [
   "Juli", "August", "September", "Oktober", "November", "Dezember",
 ];
 
+function rentalObjectNames(item) {
+  return (item.rental_object_names || "").split(", ").map((name) => name.trim()).filter(Boolean);
+}
+
+function renterFilterKey(item) {
+  return `renter:${item.renter_id ?? item.renter_name}`;
+}
+
+function rentalObjectFilterKey(name) {
+  return `rental-object:${name}`;
+}
+
 export function InvoiceManagement({ onError, canCreate = true }) {
   const [renters, setRenters] = useState([]);
   const [invoices, setInvoices] = useState([]);
+  const [invoiceFilter, setInvoiceFilter] = useState("all");
+  const [invoiceSort, setInvoiceSort] = useState("date");
   const [renterId, setRenterId] = useState("");
   const [invoiceType, setInvoiceType] = useState("monthly");
   const [year, setYear] = useState(String(new Date().getFullYear()));
@@ -127,6 +141,36 @@ export function InvoiceManagement({ onError, canCreate = true }) {
 
   const selectedRenter = renters.find((item) => String(item.id) === String(renterId));
 
+  const filterOptions = useMemo(() => {
+    const renterOptions = new Map();
+    const objectOptions = new Map();
+    for (const item of invoices) {
+      renterOptions.set(renterFilterKey(item), item.renter_name || "Unbekannter Mieter");
+      for (const name of rentalObjectNames(item)) {
+        objectOptions.set(rentalObjectFilterKey(name), name);
+      }
+    }
+    const options = (map) => [...map.entries()]
+      .map(([value, label]) => ({ value, label }))
+      .sort((a, b) => a.label.localeCompare(b.label, "de"));
+    return { renters: options(renterOptions), objects: options(objectOptions) };
+  }, [invoices]);
+
+  const visibleInvoices = useMemo(() => {
+    const filtered = invoices.filter((item) => {
+      if (invoiceFilter === "all") return true;
+      if (invoiceFilter.startsWith("renter:")) return renterFilterKey(item) === invoiceFilter;
+      return rentalObjectNames(item).some((name) => rentalObjectFilterKey(name) === invoiceFilter);
+    });
+    if (invoiceSort === "date") return filtered;
+    return [...filtered].sort((a, b) => {
+      const aValue = invoiceSort === "renter" ? a.renter_name : rentalObjectNames(a).join(", ");
+      const bValue = invoiceSort === "renter" ? b.renter_name : rentalObjectNames(b).join(", ");
+      return (aValue || "").localeCompare(bValue || "", "de")
+        || (a.renter_name || "").localeCompare(b.renter_name || "", "de");
+    });
+  }, [invoices, invoiceFilter, invoiceSort]);
+
   return <>
     <PageHeading eyebrow="ABRECHNUNGEN" title="Abrechnungen"
       description={canCreate ? "Monatliche und jahresbasierte PDF-Abrechnungen mit Verbrauchswerten." : "Ihre von der Verwaltung erstellten Monats- und Jahresabrechnungen."}>
@@ -136,17 +180,29 @@ export function InvoiceManagement({ onError, canCreate = true }) {
 
     <div className="management-layout invoice-layout invoice-list-only">
       <div className="panel management-list-panel">
-        <div className="panel-heading"><div><h2>{canCreate ? "Erzeugte Abrechnungen" : "Meine Abrechnungen"}</h2><p>{canCreate ? "Gespeicherte PDFs können erneut heruntergeladen werden." : "Von der Verwaltung erstellte PDFs können heruntergeladen werden."}</p></div><span className="count-pill">{invoices.length}</span></div>
+        <div className="panel-heading"><div><h2>{canCreate ? "Erzeugte Abrechnungen" : "Meine Abrechnungen"}</h2><p>{canCreate ? "Gespeicherte PDFs können erneut heruntergeladen werden." : "Von der Verwaltung erstellte PDFs können heruntergeladen werden."}</p></div><span className="count-pill">{visibleInvoices.length}</span></div>
+        <div className="invoice-list-controls">
+          <label className="field-label">Filter<select value={invoiceFilter} onChange={(event) => setInvoiceFilter(event.target.value)}>
+            <option value="all">Alle Mieter und Mietobjekte</option>
+            <optgroup label="Mieter">{filterOptions.renters.map((option) => <option value={option.value} key={option.value}>{option.label}</option>)}</optgroup>
+            <optgroup label="Mietobjekte">{filterOptions.objects.map((option) => <option value={option.value} key={option.value}>{option.label}</option>)}</optgroup>
+          </select></label>
+          <label className="field-label">Sortierung<select value={invoiceSort} onChange={(event) => setInvoiceSort(event.target.value)}>
+            <option value="date">Zeitraum (neueste zuerst)</option>
+            <option value="renter">Mieter A–Z</option>
+            <option value="rental_object">Mietobjekt A–Z</option>
+          </select></label>
+        </div>
         {loading ? <div className="table-empty">Abrechnungen werden geladen…</div> : <div className="management-list">
-          {invoices.map((item) => <div className="management-row" key={item.id}>
-            <div><strong>{item.renter_name}</strong><span>{item.invoice_type === "monthly" ? `${monthNames[item.month - 1]} ${item.year}` : `Jahr ${item.year}`} · {item.period_start || "—"} bis {item.period_end || "—"}</span><span>Erstellt: {dateTime(item.created_at)}</span></div>
+          {visibleInvoices.map((item) => <div className="management-row" key={item.id}>
+            <div><strong>{item.renter_name}</strong><span>Mietobjekt: {rentalObjectNames(item).join(", ") || "nicht hinterlegt"}</span><span>{item.invoice_type === "monthly" ? `${monthNames[item.month - 1]} ${item.year}` : `Jahr ${item.year}`} · {item.period_start || "—"} bis {item.period_end || "—"}</span><span>Erstellt: {dateTime(item.created_at)}</span></div>
             <div className="row-actions">
               {canCreate && <button type="button" className="icon-button" aria-label="Abrechnung per E-Mail senden" title={item.email_sent_at ? "Bereits per E-Mail gesendet" : "Per E-Mail senden"} disabled={sendingId === item.id} onClick={() => sendEmail(item)}><Mail size={21} className={item.email_sent_at ? "invoice-mail-sent" : ""} /></button>}
               <button type="button" className="icon-button" aria-label="PDF herunterladen" title="Herunterladen" disabled={downloadingId === item.id} onClick={() => download(item)}><Download size={21} /></button>
               {canCreate && <button type="button" className="icon-button danger-button" aria-label="Abrechnung löschen" title="Abrechnung löschen" onClick={() => { setDeletingInvoice(item); setDeleteError(""); }}><Trash2 size={21} /></button>}
             </div>
           </div>)}
-          {!invoices.length && <div className="table-empty">Noch keine Abrechnungen erzeugt.</div>}
+          {!visibleInvoices.length && <div className="table-empty">{invoices.length ? "Keine Abrechnungen für diesen Filter." : "Noch keine Abrechnungen erzeugt."}</div>}
         </div>}
       </div>
     </div>

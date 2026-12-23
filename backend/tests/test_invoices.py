@@ -270,3 +270,29 @@ def test_invoice_totals_are_grouped_by_unit_and_ignore_resets():
         {"unit": "kWh", "value": 15, "complete": False},
         {"unit": "kVArh", "value": 2, "complete": True},
     ]
+
+
+def test_invoice_rows_show_yearly_reading_in_december(db):
+    admin, _primary, renter, device = make_invoice_data(db)
+    renter.move_out_date = date(2025, 12, 31)
+    point = device.points[0]
+    db.add_all([
+        Reading(
+            point_id=point.id,
+            timestamp=datetime(2024, 12, 31, tzinfo=timezone.utc),
+            value=200,
+        ),
+        Reading(
+            point_id=point.id,
+            timestamp=datetime(2025, 12, 31, tzinfo=timezone.utc),
+            value=260,
+        ),
+    ])
+    db.commit()
+
+    rows, _start, _end, _objects = _invoice_rows(db, admin, renter, 2025, 12)
+
+    assert len(rows) == 1
+    assert rows[0]["month"] == 12
+    assert rows[0]["value"] == 60
+    assert rows[0]["complete"] is False

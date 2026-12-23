@@ -15,7 +15,7 @@ import { SettingsManagement } from "./Settings.jsx";
 import { UserProfile } from "./UserProfile.jsx";
 import { LoggingManagement } from "./Logging.jsx";
 
-const colors = ["#1f8a5b", "#e7a14b", "#6687d8", "#c66d82", "#8d72bd", "#54a5a2"];
+const colors = ["#187347", "#e7a14b", "#6687d8", "#c66d82", "#8d72bd", "#54a5a2"];
 const monthNames = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"];
 const githubProjectUrl = "https://github.com/bpw23/mieterstrom";
 const pageTitles = {
@@ -552,7 +552,7 @@ function Dashboard({ onError }) {
             const value = point.values[index];
             return <td className="value-cell" key={point.point_id}>{value === null ? "—" : `${Number(value).toLocaleString("de-DE", { maximumFractionDigits: 3 })} ${point.unit}`}{value === null ? "" : point.reset[index] ? " *" : point.complete[index] ? "" : " ~"}</td>;
           })}</tr>)}</tbody></table></div> : <div className="chart-placeholder"><Activity size={31} /><span>Keine Energie-Messpunkte (z. B. kWh) konfiguriert.</span></div>}
-        <p className="field-help">— = kein ausreichender Vergleichsstand. ~ = unvollständiger Vergleich. * = Zählerstand wurde zurückgesetzt.</p>
+        <p className="field-help">— = kein ausreichender Vergleichsstand. ~ = unvollständiger Vergleich; bei jährlichen Ablesungen der Gesamtverbrauch seit dem letzten Stand. * = Zählerstand wurde zurückgesetzt.</p>
       </div>
       <div className="panel chart-panel">
         <div className="panel-heading"><div><h2>Messwertverlauf</h2><p>{chartMode === "daily" ? "Tageswerte aus den Zählerständen der letzten 30 Tage" : `Monatswerte des gewählten Jahres ${validYear ? numericYear : "—"}`}</p></div>

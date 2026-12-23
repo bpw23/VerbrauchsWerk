@@ -1778,8 +1778,12 @@ def monthly_consumption(
                     if baseline_time >= previous_month_start:
                         value = end_value - start_value
                         complete = True
-                    # Ein älterer Stand würde einen Verbrauch über mehrere
-                    # Monate dem aktuellen Monat vollständig zuschlagen.
+                    elif month == 12:
+                        # Bei jährlichen Ablesungen steht der Gesamtverbrauch
+                        # seit dem letzten Stand im Dezember.
+                        value = end_value - start_value
+                    # Andere ältere Stände bleiben ohne Monatszuordnung,
+                    # damit kein mehrmonatiger Verbrauch fälschlich vollständig wird.
                 else:
                     start_value = current[0][1]
                     value = end_value - start_value

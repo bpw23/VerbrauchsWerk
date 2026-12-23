@@ -213,7 +213,7 @@ def build_invoice_pdf(data: dict) -> bytes:
         table = Table(table_data, colWidths=widths, repeatRows=1)
         table_style = [
             ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#eaf4f0")),
-            ("TEXTCOLOR", (0, 0), (-1, 0), colors.HexColor("#287d69")),
+            ("TEXTCOLOR", (0, 0), (-1, 0), colors.HexColor("#187347")),
             ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
             ("FONTNAME", (0, 1), (-1, -1), "Helvetica"),
             ("FONTSIZE", (0, 0), (-1, -1), 7),

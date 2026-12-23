@@ -256,11 +256,12 @@ export function SettingsManagement({ onError, onReset }) {
     </section>
     <section className="panel update-settings">
       <div className="panel-heading"><div><h2>Softwareupdate</h2><p>Prüfung der neuesten Version auf GitHub.</p></div><button type="button" className="button button-secondary" disabled={updateBusy} onClick={checkUpdate}><RefreshCw size={19} className={updateBusy ? "animate-spin" : ""} />Prüfen</button></div>
+      <p className="field-help update-current-version">Aktuelle Version: {updateInfo?.current_version || "wird geladen…"}</p>
       {updateInfo?.error
         ? <p className="field-help">{updateInfo.error}</p>
         : updateInfo?.available
           ? <p className="field-help">Version {updateInfo.latest_version} ist verfügbar. <a href={updateInfo.url} target="_blank" rel="noreferrer">Release ansehen</a></p>
-          : <p className="field-help">{updateInfo ? `Keine neue Version verfügbar (aktuell ${updateInfo.current_version}).` : "Update-Status wird geladen…"}</p>}
+          : <p className="field-help">{updateInfo ? "Keine neue Version verfügbar." : "Update-Status wird geladen…"}</p>}
     </section>
     <section className="panel danger-zone">
       <div className="panel-heading"><div><h2>Datenbank löschen</h2>

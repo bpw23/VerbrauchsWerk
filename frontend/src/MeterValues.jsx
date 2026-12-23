@@ -88,7 +88,7 @@ export function MeterValuesModal({ meter, onClose }) {
         <div className="meter-values-chart"><ResponsiveContainer width="100%" height="100%"><LineChart data={visibleData} margin={{ top: 10, right: 12, bottom: 4, left: 0 }}>
           <CartesianGrid stroke="#edf0f5" vertical={false} /><XAxis dataKey="label" tick={{ fill: "#8995a8", fontSize: 12 }} tickLine={false} axisLine={false} minTickGap={35} /><YAxis domain={["auto", "auto"]} tick={{ fill: "#8995a8", fontSize: 12 }} tickLine={false} axisLine={false} width={60} />
           <Tooltip labelFormatter={(label, payload) => payload?.[0]?.payload.fullLabel || label} contentStyle={{ borderRadius: 12, border: "1px solid #e8edf3", boxShadow: "0 8px 24px #17243b12" }} />
-          <Line type="monotone" dataKey="value" name={points.find((point) => point.id === pointId)?.name || "Messwert"} stroke="#1f8a5b" strokeWidth={2} dot={visibleData.length === 1} connectNulls />
+          <Line type="monotone" dataKey="value" name={points.find((point) => point.id === pointId)?.name || "Messwert"} stroke="#187347" strokeWidth={2} dot={visibleData.length === 1} connectNulls />
         </LineChart></ResponsiveContainer></div>
         <div className="meter-values-zoom">
           <label>Von<input aria-label="Zoom Anfang" type="range" min={0} max={maxIndex} value={range.start} disabled={maxIndex < 1} onChange={(event) => {

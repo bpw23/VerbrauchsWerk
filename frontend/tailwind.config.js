@@ -6,7 +6,7 @@ export default {
       colors: {
         ink: "#152239",
         muted: "#77849a",
-        brand: "#287d69",
+        brand: "#187347",
         canvas: "#f5f7fb",
       },
       boxShadow: {

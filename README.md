@@ -1,31 +1,29 @@
 # VerbrauchsWerk
 
-Webanwendung zum regelmäßigen Erfassen von Messwerten über Modbus TCP und zur
-Anzeige des Verbrauchs je Mieter. Das MVP besteht aus einem Python/FastAPI-
+Webanwendung zum regelmäßigen Erfassen von Energie- und Verbrauchszählern über Modbus TCP und alternativ als Ablesezähler mit manueller Eintragung.  
+Es gibt eine Monatliche/Jährliche Auswertung je Mieter/Mietobjekt zur
+Anzeige des Verbrauchs.  
+Die APP besteht aus einem Python/FastAPI-
 Backend, SQLite, einem React-/Tailwind-Frontend und einem Debian-Installer.
 
 ## Funktionen
 
 - Admin- und Lesezugänge mit Passwort-Hashing und signierten Zugriffstokens;
-  Lesezugänge sind einem Mieter zugeordnet, Admins haben keine Mieterzuordnung.
-- Mietobjekte mit Name, Ort, Straße, Flur, Etage und optionalem Mieter verwalten.
-- Mieter mit Adresse, Kontaktdaten und mehreren Lesezugängen in der Datenbank anlegen.
-- Zähler mit Zählernummer, Zählerart, Formularfeldern und Dropdowns für Verbindung,
-  Mietobjekt und Messpunkte konfigurieren und kopieren.
-- zwischen Modbus-Zähler und Ablesezähler wählen; bei Modbus sind Host, Port,
-  Zähleradresse, Profil und Register sichtbar, bei Ablesezählern nur Messpunktname und Einheit.
-- Abfrageintervall ausschließlich am Modbus-Zähler hinterlegen (Standard: 15 Minuten).
+  weitere Lesezugänge zu einem Mieter sind möglich.
+- Mietobjekte lassen sich mit Name, Ort, Straße, Flur, Etage und optionalem Mieter verwalten.
+- Mieter mit Adresse und Kontaktdaten
+- Zähler mit Zählernummer, Zählerart, Formularfeldern und Dropdowns für Verbindung, Mietobjekt und Messpunkte konfigurieren und kopieren.
+- Zählertypen: Modbus-Zähler und Ablesezähler; bei Modbus sind Host, Port,
+  Zähleradresse, Profil und Register sichtbar, bei Ablesezählern nur Messpunktnamen und Einheiten.
+- Abfrageintervall je Modbus-Zähler einzeln konfigurierbar.
 - Installationsdatum und Eichfrist (1–6 Jahre) je Zähler verwalten; das Tauschdatum
   wird automatisch berechnet und erreichtes Ablaufdatum markiert.
-- Manuelle Messwerte mit Datum und Uhrzeit für Zähler ohne digitale Auslese erfassen.
+- Manuelle Messwerte werden mit Datum und Uhrzeit erfasst.
 - Ausgebaute Zähler als ausgemustert markieren, ohne ihre Messwerte zu löschen.
-- Zählerprofile als JSON-Vorlagen vorhalten und formularbasiert in der
-  Weboberfläche bearbeiten; Arten: `strom`, `wasser`, `gas`, `heizung`, `luft`.
-- KOSTAL Smart Energy Meter als Modbus-Profil mit Wirkleistung, Wirkenergie,
-  Strom und Spannung; Registermap gemäß KOSTAL-Schnittstellendokumentation.
-- Datenbank-Reset unter **Einstellungen** mit doppelter Bestätigung, datiertem
-  SQLite-Backup im Ordner `backups` neben der Datenbank und anschließender
-  Admin-Ersteinrichtung.
+- Zählerprofile lassen sich formularbasiert in der
+  Weboberfläche bearbeiten oder hinzufügen; Arten: `strom`, `wasser`, `gas`, `heizung`, `luft`.
+- Derzeit Zählerprofile von Eastron und Kostal vorhanden
+- Datenbank-Backup möglich
 - Mehrere Zähler einem Mietobjekt zuordnen und Messwerte je Zähler filtern.
 - Monatsverbrauch für ein wählbares Jahr aus Energie-Zählerständen berechnen.
 - Messwertverlauf als Balkendiagramm mit Tages- und Monatswerten.
@@ -40,32 +38,6 @@ Backend, SQLite, einem React-/Tailwind-Frontend und einem Debian-Installer.
 - Messwertübersicht und Verlauf für angemeldete Benutzer.
 - Debian-Installation mit systemd und Nginx.
 
-## Lokal starten
-
-Voraussetzungen: Python 3.11+, Node.js 18+ und npm.
-
-```sh
-cd backend
-python -m venv .venv
-. .venv/bin/activate
-pip install -r requirements.txt
-export DATABASE_URL=sqlite:///./mieterstrom.db
-export SECRET_KEY="$(python -c 'import secrets; print(secrets.token_hex(32))')"
-ADMIN_USERNAME=admin ADMIN_PASSWORD='change-this-password' python -m app.cli create-admin
-uvicorn app.main:app --reload
-```
-
-In einem zweiten Terminal:
-
-```sh
-cd frontend
-npm install
-npm run dev
-```
-
-Die API ist unter `http://localhost:8000/api` erreichbar, die lokale
-Vite-Oberfläche unter `http://localhost:5173`. Vite leitet `/api` an das
-Backend weiter.
 
 ## Konfiguration und erste Schritte
 
@@ -146,6 +118,35 @@ Mieter zugeordnet sein und sieht nur dessen Messwerte. Admins können per Checkb
 angelegt werden, sind keinem Mieter zugeordnet und können alle Daten sehen. Der
 letzte Admin kann nicht gelöscht, deaktiviert oder herabgestuft werden.
 
+
+## Lokal starten
+
+Voraussetzungen: Python 3.11+, Node.js 18+ und npm.
+
+```sh
+cd backend
+python -m venv .venv
+. .venv/bin/activate
+pip install -r requirements.txt
+export DATABASE_URL=sqlite:///./mieterstrom.db
+export SECRET_KEY="$(python -c 'import secrets; print(secrets.token_hex(32))')"
+ADMIN_USERNAME=admin ADMIN_PASSWORD='change-this-password' python -m app.cli create-admin
+uvicorn app.main:app --reload
+```
+
+In einem zweiten Terminal:
+
+```sh
+cd frontend
+npm install
+npm run dev
+```
+
+Die API ist unter `http://localhost:8000/api` erreichbar, die lokale
+Vite-Oberfläche unter `http://localhost:5173`. Vite leitet `/api` an das
+Backend weiter.
+
+
 ## Debian installieren
 
 Das Skript muss auf einem unterstützten Debian-System als root ausgeführt
@@ -162,13 +163,7 @@ Anwendungsdaten liegen unter `/var/lib/mieterstrom`, Einstellungen unter
 Nginx zusätzlich mit TLS (z. B. Let's Encrypt) konfigurieren und die
 Anwendung nicht unverschlüsselt über ein öffentliches Netz betreiben.
 
-Die Anwendungsversion steht in `version.txt` im Repository und wird bei der
-Installation sowie beim Update mitinstalliert. Das Backend liest diese Datei;
-`APP_VERSION` in der Umgebung hat Vorrang. Das Updateskript verwendet `git fetch`
-und `git archive FETCH_HEAD`, ohne den Produktiv-Checkout mit `git pull` zu
-verändern. Dadurch bleiben lokale und untracked Dateien erhalten.
-
-Der Live-Kamerastream im Browser benötigt HTTPS oder localhost. Bei einem Aufruf
+Der Live-Kamerastream, um Barcodes von Zählern im Browser zu lesen, benötigt HTTPS oder localhost. Bei einem Aufruf
 über HTTP wird stattdessen der native Kamera- oder Dateidialog verwendet; das
 aufgenommene Bild wird lokal im Browser dekodiert und nicht hochgeladen. Für eine
 Live-Vorschau oder eine öffentliche Installation kann das folgende Skript ein
@@ -205,5 +200,4 @@ Repository gespeichert.
 ## Herkunft
 
 © 2026 by B. Prins-Wißgott. Siehe [`license.md`](license.md).
-Nachfolgende Beiträge und Änderungen sind von der ursprünglichen Urheberschaft
-zu unterscheiden.
+Nachfolgende Beiträge und Änderungen sind von der ursprünglichen Urheberschaft zu unterscheiden und diese ist in der Anwendung zu nennen.
