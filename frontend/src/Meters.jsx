@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useState } from "react";
 import {
   Archive, ArchiveRestore, CalendarClock, ChevronDown, CircleAlert, ClipboardPlus,
-  Copy, ExternalLink, LineChart, Pencil, Plus, RefreshCw, Trash2, X,
+  Copy, ExternalLink, LineChart, List, Pencil, Plus, RefreshCw, Trash2, X,
 } from "lucide-react";
 import { api, dateTime } from "./api.js";
 import { MeterNumberField } from "./BarcodeScanner.jsx";
 import { Modal, Notice, PageHeading } from "./Management.jsx";
 import { MeterKindIcon, meterKinds } from "./MeterKind.jsx";
-import { MeterValuesModal } from "./MeterValues.jsx";
+import { MeterReadingsAdminModal, MeterValuesModal } from "./MeterValues.jsx";
 
 const dataTypes = ["uint16", "int16", "uint32", "int32", "uint64", "int64", "float32", "float64"];
 
@@ -78,6 +78,7 @@ function emptyMeter() {
     meter_number: "",
     kind: "strom",
     reading_mode: "modbus",
+    tenant_reading_enabled: false,
     interval_minutes: 15,
     installation_date: "",
     calibration_years: 5,
@@ -98,6 +99,7 @@ function meterPayload(form) {
     meter_number: form.meter_number.trim(),
     kind: form.kind,
     reading_mode: form.reading_mode,
+    tenant_reading_enabled: form.reading_mode === "manual" && Boolean(form.tenant_reading_enabled),
     interval_minutes: Number(form.interval_minutes),
     installation_date: form.installation_date || null,
     calibration_years: form.calibration_years ? Number(form.calibration_years) : null,
@@ -489,6 +491,7 @@ function MeterManager({ onError }) {
   const [statusBusyId, setStatusBusyId] = useState(null);
   const [readingMeter, setReadingMeter] = useState(null);
   const [valuesMeter, setValuesMeter] = useState(null);
+  const [adminValuesMeter, setAdminValuesMeter] = useState(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [testBusy, setTestBusy] = useState(false);
@@ -585,6 +588,7 @@ function MeterManager({ onError }) {
       meter_definition: item.meter_definition || "",
       rental_object_id: item.rental_object_id ? String(item.rental_object_id) : "",
       enabled: item.enabled,
+      tenant_reading_enabled: item.tenant_reading_enabled,
       comment: item.comment || "",
       points: pointsWithoutIds(item.points),
     });
@@ -597,6 +601,7 @@ function MeterManager({ onError }) {
     setForm((current) => ({
       ...current,
       reading_mode: mode,
+      tenant_reading_enabled: mode === "manual" ? current.tenant_reading_enabled : false,
       host: mode === "manual" ? "" : current.host,
       meter_definition: mode === "manual" ? "" : current.meter_definition,
       points: current.points.map((point) => ({
@@ -692,7 +697,10 @@ function MeterManager({ onError }) {
   }
 
   function valuesButton(item) {
-    return <button type="button" className="icon-button" aria-label="Zählerwerte anzeigen" title="Zählerwerte" onClick={() => setValuesMeter(item)}><LineChart size={21} /></button>;
+    return <>
+      <button type="button" className="icon-button" aria-label="Zählerwerte anzeigen" title="Zählerwerte" onClick={() => setValuesMeter(item)}><LineChart size={21} /></button>
+      <button type="button" className="icon-button" aria-label="Messwerte verwalten" title="Messwerte verwalten" onClick={() => setAdminValuesMeter(item)}><List size={21} /></button>
+    </>;
   }
 
   function listMain(item, decommissioned = false) {
@@ -737,6 +745,7 @@ function MeterManager({ onError }) {
         <label className="field-label">Erfassungsart<select value={form.reading_mode} onChange={(event) => selectReadingMode(event.target.value)}>
           <option value="modbus">Modbus-Zähler</option><option value="manual">Ablesezähler</option>
         </select></label>
+        {form.reading_mode === "manual" && <label className="checkbox-field form-span-2"><input type="checkbox" checked={Boolean(form.tenant_reading_enabled)} onChange={(event) => update("tenant_reading_enabled", event.target.checked)} /> Mieter dürfen diesen Zähler ablesen</label>}
         <label className="field-label">Mietobjekt<select value={form.rental_object_id} onChange={(event) => update("rental_object_id", event.target.value)}>
           <option value="">Nicht zugeordnet</option>{objects.map((item) => <option value={item.id} key={item.id}>{item.name}</option>)}
         </select></label>
@@ -804,6 +813,7 @@ function MeterManager({ onError }) {
       }}
     />}
     {valuesMeter && <MeterValuesModal key={valuesMeter.id} meter={valuesMeter} onClose={() => setValuesMeter(null)} />}
+    {adminValuesMeter && <MeterReadingsAdminModal key={adminValuesMeter.id} meter={adminValuesMeter} onClose={() => setAdminValuesMeter(null)} />}
   </>;
 }
 

@@ -112,6 +112,7 @@ class Device(Base):
     meter_number: Mapped[str] = mapped_column(String(100), default="")
     kind: Mapped[str] = mapped_column(String(16), default="strom")
     reading_mode: Mapped[str] = mapped_column(String(16), default="modbus")
+    tenant_reading_enabled: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     interval_minutes: Mapped[int] = mapped_column(Integer, default=15)
     last_polled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     installation_date: Mapped[date | None] = mapped_column(Date, nullable=True)

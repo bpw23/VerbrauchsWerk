@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import appLogo from "./icon.png";
 import {
-  Activity, Building2, ChevronDown, FileText, Gauge, LockOpen, LogOut, Pencil, Plus, RefreshCw,
+  Activity, Building2, ChevronDown, ClipboardPlus, FileText, Gauge, LockOpen, LogOut, Pencil, Plus, RefreshCw,
   Trash2, Users, X, Settings2, Menu,
 } from "lucide-react";
 import {
@@ -14,6 +14,7 @@ import { InvoiceManagement } from "./Invoices.jsx";
 import { SettingsManagement } from "./Settings.jsx";
 import { UserProfile } from "./UserProfile.jsx";
 import { LoggingManagement } from "./Logging.jsx";
+import { TenantReadingManagement } from "./TenantReadings.jsx";
 
 const colors = ["#187347", "#e7a14b", "#6687d8", "#c66d82", "#8d72bd", "#54a5a2"];
 const monthNames = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"];
@@ -21,6 +22,7 @@ const githubProjectUrl = "https://github.com/bpw23/mieterstrom";
 const pageTitles = {
   dashboard: "Verbrauchsdaten",
   invoices: "Abrechnungen",
+  reading: "Ablesen",
   meters: "Zähler",
   "rental-objects": "Mietobjekte",
   renters: "Mieter",
@@ -198,6 +200,7 @@ function App() {
       <div className="nav-caption">ÜBERSICHT</div>
       <button className={`nav-link ${page === "dashboard" ? "nav-active" : ""}`} onClick={() => navigate("dashboard")}><Activity size={23} /> Verbrauchsdaten</button>
       <button className={`nav-link ${page === "invoices" ? "nav-active" : ""}`} onClick={() => navigate("invoices")}><FileText size={23} /> Abrechnungen</button>
+      {user.role !== "admin" && <button className={`nav-link ${page === "reading" ? "nav-active" : ""}`} onClick={() => navigate("reading")}><ClipboardPlus size={23} /> Ablesen</button>}
       {user.role === "admin" && <>
         <div className="nav-caption mt-8">VERWALTUNG</div>
         <button className={`nav-link ${page === "meters" ? "nav-active" : ""}`} onClick={() => navigate("meters")}><Gauge size={23} /> Zähler</button>
@@ -227,6 +230,7 @@ function App() {
         {error && <div className="notice notice-error mb-5">{error}<button onClick={() => setError("")}><X size={20} /></button></div>}
         {page === "dashboard" && <Dashboard onError={setError} />}
         {page === "invoices" && <InvoiceManagement onError={setError} canCreate={user.role === "admin"} />}
+        {page === "reading" && user.role !== "admin" && <TenantReadingManagement onError={setError} />}
         {page === "settings" && user.role === "admin" && <SettingsManagement onError={setError} onReset={(message) => {
           saveToken(null);
           setUser(null);

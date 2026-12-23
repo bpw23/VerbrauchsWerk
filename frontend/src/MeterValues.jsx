@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { Pencil, Trash2 } from "lucide-react";
 import {
   CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis,
 } from "recharts";
@@ -102,6 +103,137 @@ export function MeterValuesModal({ meter, onClose }) {
         </div>
         <p className="field-help">Ausgewählter Zeitraum: {chartData[range.start]?.fullLabel} – {chartData[range.end]?.fullLabel}. Mit den Reglern kann in den Messzeitraum hineingezoomt werden.</p>
       </> : <div className="chart-placeholder">Für diesen Zähler sind noch keine Messwerte vorhanden.</div>}
+    </div>}
+  </Modal>;
+}
+
+function localDayKey(value) {
+  const date = new Date(value);
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+}
+
+function localInputValue(value) {
+  const date = new Date(value);
+  return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+}
+
+export function MeterReadingsAdminModal({ meter, onClose }) {
+  const [readings, setReadings] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [dateFilter, setDateFilter] = useState("");
+  const [editingId, setEditingId] = useState(null);
+  const [editForm, setEditForm] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState("");
+  const [noticeKind, setNoticeKind] = useState("error");
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError("");
+    try {
+      setReadings(await api(`/meters/${meter.id}/values`));
+    } catch (reason) {
+      setError(reason.message);
+    } finally {
+      setLoading(false);
+    }
+  }, [meter.id]);
+
+  useEffect(() => { load(); }, [load]);
+
+  const filteredReadings = useMemo(() => readings
+    .filter((reading) => !dateFilter || localDayKey(reading.timestamp) === dateFilter)
+    .slice()
+    .sort((left, right) => new Date(right.timestamp) - new Date(left.timestamp)), [readings, dateFilter]);
+
+  function startEdit(reading) {
+    setEditingId(reading.id);
+    setEditForm({
+      timestamp: localInputValue(reading.timestamp),
+      value: String(reading.value),
+      comment: reading.comment || "",
+    });
+    setNotice("");
+  }
+
+  async function saveEdit(event) {
+    event.preventDefault();
+    const date = new Date(editForm.timestamp);
+    const numericValue = Number(editForm.value);
+    if (Number.isNaN(date.getTime()) || !Number.isFinite(numericValue)) {
+      setNoticeKind("error");
+      setNotice("Bitte einen gültigen Zeitpunkt und Messwert eingeben.");
+      return;
+    }
+    setBusy(true);
+    setNotice("");
+    try {
+      const updated = await api(`/readings/${editingId}`, {
+        method: "PUT",
+        body: JSON.stringify({
+          timestamp: date.toISOString(),
+          value: numericValue,
+          comment: editForm.comment,
+        }),
+      });
+      setReadings((current) => current.map((reading) => reading.id === updated.id ? { ...reading, ...updated } : reading));
+      setEditingId(null);
+      setEditForm(null);
+      setNoticeKind("success");
+      setNotice("Der Messwert wurde aktualisiert.");
+    } catch (reason) {
+      setNoticeKind("error");
+      setNotice(reason.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function removeReading(reading) {
+    if (!window.confirm("Diesen Messwert wirklich löschen?")) return;
+    setBusy(true);
+    setNotice("");
+    try {
+      await api(`/readings/${reading.id}`, { method: "DELETE" });
+      setReadings((current) => current.filter((item) => item.id !== reading.id));
+      if (editingId === reading.id) {
+        setEditingId(null);
+        setEditForm(null);
+      }
+      setNoticeKind("success");
+      setNotice("Der Messwert wurde gelöscht.");
+    } catch (reason) {
+      setNoticeKind("error");
+      setNotice(reason.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return <Modal title={`Messwerte verwalten · ${meter.name}`} description={`Zählernummer ${meter.meter_number || "—"} · Bearbeiten und Löschen nur für Administratoren`} onClose={onClose} wide>
+    <div className="reading-admin-controls">
+      <label className="field-label">Ablesedatum (exakt ein Tag)<input type="date" value={dateFilter} onChange={(event) => setDateFilter(event.target.value)} /></label>
+      {dateFilter && <button type="button" className="button button-secondary" onClick={() => setDateFilter("")}>Filter zurücksetzen</button>}
+    </div>
+    <Notice text={notice} kind={noticeKind} />
+    {editForm && <form className="reading-edit-form" onSubmit={saveEdit}>
+      <h3>Messwert bearbeiten</h3>
+      <div className="form-grid">
+        <label className="field-label">Datum und Uhrzeit<input required type="datetime-local" value={editForm.timestamp} onChange={(event) => setEditForm((current) => ({ ...current, timestamp: event.target.value }))} /></label>
+        <label className="field-label">Messwert<input required type="number" step="any" value={editForm.value} onChange={(event) => setEditForm((current) => ({ ...current, value: event.target.value }))} /></label>
+        <label className="field-label form-span-2">Kommentar<input maxLength={1000} value={editForm.comment} onChange={(event) => setEditForm((current) => ({ ...current, comment: event.target.value }))} /></label>
+      </div>
+      <div className="form-actions"><button type="button" className="button button-secondary" disabled={busy} onClick={() => { setEditingId(null); setEditForm(null); }}>Abbrechen</button><button className="button button-primary" disabled={busy}>{busy ? "Wird gespeichert…" : "Änderungen speichern"}</button></div>
+    </form>}
+    {loading ? <div className="table-empty">Messwerte werden geladen…</div> : error ? <Notice text={error} kind="error" /> : <div className="table-scroll reading-admin-table">
+      <table><thead><tr><th>Messpunkt</th><th>Datum und Uhrzeit</th><th>Messwert</th><th>Kommentar</th><th>Aktionen</th></tr></thead>
+        <tbody>{filteredReadings.map((reading) => <tr key={reading.id}>
+          <td>{reading.point}</td><td>{dateTime(reading.timestamp)}</td><td className="value-cell">{Number(reading.value).toLocaleString("de-DE")} {reading.unit}</td><td>{reading.comment || "—"}</td>
+          <td><div className="row-actions"><button type="button" className="icon-button" aria-label="Messwert bearbeiten" title="Bearbeiten" disabled={busy} onClick={() => startEdit(reading)}><Pencil size={19} /></button><button type="button" className="icon-button danger-button" aria-label="Messwert löschen" title="Löschen" disabled={busy} onClick={() => removeReading(reading)}><Trash2 size={19} /></button></div></td>
+        </tr>)}</tbody>
+      </table>
+      {!filteredReadings.length && <div className="table-empty">{dateFilter ? "Keine Messwerte an diesem Tag." : "Für diesen Zähler sind noch keine Messwerte vorhanden."}</div>}
     </div>}
   </Modal>;
 }

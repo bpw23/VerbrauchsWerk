@@ -49,6 +49,13 @@ def initialize_database() -> None:
             for name, definition in user_column_definitions.items():
                 if name not in user_columns:
                     connection.exec_driver_sql(f"ALTER TABLE users ADD COLUMN {name} {definition}")
+            device_columns = {
+                row[1] for row in connection.exec_driver_sql("PRAGMA table_info(devices)")
+            }
+            if device_columns and "tenant_reading_enabled" not in device_columns:
+                connection.exec_driver_sql(
+                    "ALTER TABLE devices ADD COLUMN tenant_reading_enabled BOOLEAN NOT NULL DEFAULT 0"
+                )
             settings_columns = {
                 row[1] for row in connection.exec_driver_sql("PRAGMA table_info(invoice_settings)")
             }

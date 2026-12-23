@@ -14,18 +14,22 @@ from app.main import (
     create_manual_reading,
     create_meter,
     create_rental_object,
+    create_tenant_reading,
+    delete_reading,
     list_consumption_renters,
     list_meters,
     list_meter_values,
     list_readings,
     list_rental_objects,
+    list_tenant_reading_meters,
     monthly_consumption,
     update_meter,
+    update_reading,
     update_meter_status,
     update_rental_object,
 )
 from app.models import Device, MeterDefinition, MeasurementPoint, Reading, RentalObject, Renter, Site, Tenant, User
-from app.schemas import ManualReadingInput, MeterInput, MeterStatusInput, PointInput, RentalObjectCreateInput
+from app.schemas import ManualReadingInput, MeterInput, MeterStatusInput, PointInput, ReadingUpdateInput, RentalObjectCreateInput
 
 
 @pytest.fixture()

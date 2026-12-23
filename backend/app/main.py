@@ -36,6 +36,7 @@ from .schemas import (
     InvoiceSettingsInput,
     LoginInput,
     ManualReadingInput,
+    ReadingUpdateInput,
     MeterDefinitionCollection,
     MeterInput,
     MeterDefinitionInput,
@@ -114,6 +115,7 @@ def _configuration(db: Session) -> dict:
                     "meter_number": device.meter_number,
                     "kind": device.kind,
                     "reading_mode": device.reading_mode,
+                    "tenant_reading_enabled": device.tenant_reading_enabled,
                     "interval_minutes": device.interval_minutes,
                     "installation_date": _date_payload(device.installation_date),
                     "calibration_years": device.calibration_years,
@@ -162,6 +164,7 @@ def _configuration(db: Session) -> dict:
                     "meter_number": device.meter_number,
                     "kind": device.kind,
                     "reading_mode": device.reading_mode,
+                    "tenant_reading_enabled": device.tenant_reading_enabled,
                     "interval_minutes": device.interval_minutes,
                     "installation_date": _date_payload(device.installation_date),
                     "calibration_years": device.calibration_years,
@@ -504,6 +507,7 @@ def _meter_payload(item: Device) -> dict:
         "meter_number": item.meter_number,
         "kind": item.kind,
         "reading_mode": item.reading_mode,
+        "tenant_reading_enabled": item.tenant_reading_enabled,
         "interval_minutes": item.interval_minutes,
         "last_polled_at": _utc(item.last_polled_at).isoformat() if item.last_polled_at else None,
         "installation_date": _date_payload(item.installation_date),
@@ -1296,6 +1300,7 @@ def create_meter(
         meter_number=data.meter_number.strip(),
         kind=data.kind,
         reading_mode=data.reading_mode,
+        tenant_reading_enabled=data.tenant_reading_enabled,
         interval_minutes=data.interval_minutes,
         installation_date=data.installation_date,
         calibration_years=data.calibration_years,
@@ -1330,7 +1335,7 @@ def update_meter(
         raise HTTPException(status_code=404, detail="Zähler nicht gefunden")
     for key in (
         "name", "meter_number", "kind", "host", "port", "unit_id", "enabled", "comment",
-        "reading_mode", "interval_minutes", "installation_date", "calibration_years",
+        "reading_mode", "tenant_reading_enabled", "interval_minutes", "installation_date", "calibration_years",
     ):
         setattr(item, key, getattr(data, key))
     item.meter_number = data.meter_number.strip()
@@ -1376,6 +1381,18 @@ def update_meter_status(
     return _meter_payload(item)
 
 
+def _reading_result(device: Device, point: MeasurementPoint, reading: Reading) -> dict:
+    return {
+        "id": reading.id,
+        "device_id": device.id,
+        "point_id": point.id,
+        "timestamp": _utc(reading.timestamp).isoformat(),
+        "value": reading.value,
+        "unit": point.unit,
+        "comment": reading.comment,
+    }
+
+
 @app.post("/api/meters/{meter_id}/readings", status_code=201)
 def create_manual_reading(
     meter_id: int,
@@ -1398,15 +1415,130 @@ def create_manual_reading(
     db.add(reading)
     db.commit()
     db.refresh(reading)
+    return _reading_result(item, point, reading)
+
+
+def _tenant_meter_payload(item: Device) -> dict:
+    rental_object = item.site.rental_object
     return {
-        "id": reading.id,
-        "device_id": item.id,
-        "point_id": point.id,
-        "timestamp": _utc(reading.timestamp).isoformat(),
-        "value": reading.value,
-        "unit": point.unit,
-        "comment": reading.comment,
+        "id": item.id,
+        "name": item.name,
+        "meter_number": item.meter_number,
+        "kind": item.kind,
+        "rental_object": rental_object.name if rental_object else None,
+        "site": item.site.name,
+        "points": [{
+            "id": point.id,
+            "name": point.name,
+            "unit": point.unit,
+        } for point in sorted(item.points, key=lambda point: point.name) if point.enabled],
     }
+
+
+@app.get("/api/tenant/meters")
+def list_tenant_reading_meters(
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    if user.renter_id is None:
+        return []
+    query = (
+        select(Device)
+        .join(Site, Device.site_id == Site.id)
+        .join(RentalObject, Site.rental_object_id == RentalObject.id)
+        .options(
+            joinedload(Device.site).joinedload(Site.rental_object),
+            joinedload(Device.points),
+        )
+        .where(
+            Device.reading_mode == "manual",
+            Device.tenant_reading_enabled.is_(True),
+            Device.enabled.is_(True),
+            Device.decommissioned_at.is_(None),
+            RentalObject.renter_id == user.renter_id,
+        )
+    )
+    return [
+        _tenant_meter_payload(item)
+        for item in db.scalars(query.order_by(Device.name)).unique().all()
+    ]
+
+
+@app.post("/api/tenant/meters/{meter_id}/readings", status_code=201)
+def create_tenant_reading(
+    meter_id: int,
+    data: ManualReadingInput,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    if user.renter_id is None:
+        raise HTTPException(status_code=403, detail="Kein Mieterzugang zugeordnet")
+    item = db.get(Device, meter_id)
+    if item is None:
+        raise HTTPException(status_code=404, detail="Zähler nicht gefunden")
+    rental_object = item.site.rental_object
+    if (
+        item.reading_mode != "manual"
+        or not item.tenant_reading_enabled
+        or not item.enabled
+        or item.decommissioned_at is not None
+        or rental_object is None
+        or rental_object.renter_id != user.renter_id
+    ):
+        raise HTTPException(status_code=403, detail="Dieser Zähler ist für die Mieterablesung nicht freigegeben")
+    point = db.get(MeasurementPoint, data.point_id)
+    if point is None or point.device_id != item.id or not point.enabled:
+        raise HTTPException(status_code=404, detail="Messpunkt nicht gefunden")
+    reading = Reading(
+        point_id=point.id,
+        timestamp=_db_datetime(data.timestamp, db),
+        value=data.value,
+        comment=data.comment,
+    )
+    db.add(reading)
+    _log_event(
+        db, "meter",
+        f"Mieterablesung für {item.name} (Nr. {item.meter_number}) erfasst",
+        source="tenant_reading", device=item,
+    )
+    db.commit()
+    db.refresh(reading)
+    return _reading_result(item, point, reading)
+
+
+@app.put("/api/readings/{reading_id}")
+def update_reading(
+    reading_id: int,
+    data: ReadingUpdateInput,
+    _admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    reading = db.get(Reading, reading_id)
+    if reading is None:
+        raise HTTPException(status_code=404, detail="Messwert nicht gefunden")
+    point = db.get(MeasurementPoint, reading.point_id)
+    if point is None:
+        raise HTTPException(status_code=404, detail="Messpunkt nicht gefunden")
+    reading.timestamp = _db_datetime(data.timestamp, db)
+    reading.value = data.value
+    reading.comment = data.comment
+    db.commit()
+    db.refresh(reading)
+    device = db.get(Device, point.device_id)
+    return _reading_result(device, point, reading)
+
+
+@app.delete("/api/readings/{reading_id}", status_code=204)
+def delete_reading(
+    reading_id: int,
+    _admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    reading = db.get(Reading, reading_id)
+    if reading is None:
+        raise HTTPException(status_code=404, detail="Messwert nicht gefunden")
+    db.delete(reading)
+    db.commit()
 
 
 @app.delete("/api/meters/{meter_id}", status_code=204)

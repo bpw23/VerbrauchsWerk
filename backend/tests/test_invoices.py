@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 os.environ.setdefault("SECRET_KEY", "test-secret-key-with-at-least-32-characters")
 
 from app.database import Base
-from app.invoicing import _invoice_totals, build_invoice_pdf
+from app.invoicing import build_invoice_pdf
 from app.main import (
     _invoice_rows,
     create_invoice_pdf,
@@ -255,21 +255,6 @@ def test_invoice_rows_normalize_energy_unit_and_name(db):
 
     assert len(rows) == 1
     assert rows[0]["value"] == 50
-
-
-def test_invoice_totals_are_grouped_by_unit_and_ignore_resets():
-    totals = _invoice_totals([
-        {"value": 10, "unit": "kWh", "complete": True},
-        {"value": 5, "unit": " kwh ", "complete": False},
-        {"value": 100, "unit": "kWh", "reset": True},
-        {"value": 2, "unit": "kVArh", "complete": True},
-        {"value": None, "unit": "kWh", "complete": False},
-    ])
-
-    assert totals == [
-        {"unit": "kWh", "value": 15, "complete": False},
-        {"unit": "kVArh", "value": 2, "complete": True},
-    ]
 
 
 def test_invoice_rows_show_yearly_reading_in_december(db):

@@ -422,7 +422,16 @@ td:first-child { align-items: center; color: #35465e; display: flex; gap: 8px; f
 .smtp-password-info { background: #f7f9fb; border: 1px solid #e7ecf2; border-radius: 7px; margin-top: 14px; padding: 10px 12px; }
 .smtp-password-info p { margin: 6px 0 0; }
 .smtp-password-info > code { background: #fff; border: 1px solid #e7ecf2; border-radius: 4px; display: block; margin-top: 6px; padding: 6px 8px; }
-.invoice-mail-sent { color: #187347; }
+.invoice-mail-action { display: inline-flex; position: relative; }
+.invoice-mail-check { background: #fff; border-radius: 50%; color: #187347; position: absolute; right: -4px; top: -4px; }
 .log-delete-controls { align-items: end; display: flex; flex-wrap: wrap; gap: 10px; padding: 12px 0; }
 .log-delete-controls .field-label { flex: 1 1 320px; margin: 0; }
 .log-delete-controls .button { flex: 0 0 auto; }
+.tenant-reading-warning { margin-top: 16px; }
+.tenant-meter-row .button { flex: 0 0 auto; }
+.reading-admin-controls { align-items: end; display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 16px; }
+.reading-admin-controls .field-label { max-width: 280px; }
+.reading-edit-form { background: #f7f9fb; border: 1px solid #e7ecf2; border-radius: 8px; margin: 14px 0; padding: 14px; }
+.reading-edit-form h3 { font-size: 14px; margin: 0 0 12px; }
+.reading-admin-table { margin-top: 14px; }
+.reading-admin-table table { min-width: 760px; }

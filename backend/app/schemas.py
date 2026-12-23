@@ -16,6 +16,8 @@ def _validate_meter_number(value: str) -> str:
 
 
 def _validate_connection(model):
+    if model.reading_mode != "manual" and model.tenant_reading_enabled:
+        raise ValueError("Mieterablesung ist nur für Ablesezähler verfügbar")
     if model.reading_mode == "manual":
         if model.host.strip():
             raise ValueError("Bei Ablesezählern muss Host/IP leer bleiben")
@@ -81,6 +83,7 @@ class DeviceInput(BaseModel):
     meter_number: str = Field(min_length=1, max_length=100)
     kind: MeterKind = "strom"
     reading_mode: ReadingMode = "modbus"
+    tenant_reading_enabled: bool = False
     interval_minutes: int = Field(default=15, ge=1, le=10080)
     installation_date: date | None = None
     calibration_years: int | None = Field(default=None, ge=1, le=6)
@@ -109,6 +112,7 @@ class MeterInput(BaseModel):
     meter_number: str = Field(min_length=1, max_length=100)
     kind: MeterKind = "strom"
     reading_mode: ReadingMode = "modbus"
+    tenant_reading_enabled: bool = False
     interval_minutes: int = Field(default=15, ge=1, le=10080)
     installation_date: date | None = None
     calibration_years: int | None = Field(default=None, ge=1, le=6)
@@ -141,6 +145,14 @@ class ManualReadingInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     point_id: int = Field(gt=0)
+    timestamp: datetime
+    value: float = Field(allow_inf_nan=False)
+    comment: str = Field(default="", max_length=1000)
+
+
+class ReadingUpdateInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     timestamp: datetime
     value: float = Field(allow_inf_nan=False)
     comment: str = Field(default="", max_length=1000)

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Download, FileText, Mail, RefreshCw, Trash2 } from "lucide-react";
+import { Check, Download, FileText, Mail, RefreshCw, Trash2 } from "lucide-react";
 import { api, dateTime, downloadApiFile } from "./api.js";
 import { Modal, Notice, PageHeading } from "./Management.jsx";
 
@@ -197,7 +197,7 @@ export function InvoiceManagement({ onError, canCreate = true }) {
           {visibleInvoices.map((item) => <div className="management-row" key={item.id}>
             <div><strong>{item.renter_name}</strong><span>Mietobjekt: {rentalObjectNames(item).join(", ") || "nicht hinterlegt"}</span><span>{item.invoice_type === "monthly" ? `${monthNames[item.month - 1]} ${item.year}` : `Jahr ${item.year}`} · {item.period_start || "—"} bis {item.period_end || "—"}</span><span>Erstellt: {dateTime(item.created_at)}</span></div>
             <div className="row-actions">
-              {canCreate && <button type="button" className="icon-button" aria-label="Abrechnung per E-Mail senden" title={item.email_sent_at ? "Bereits per E-Mail gesendet" : "Per E-Mail senden"} disabled={sendingId === item.id} onClick={() => sendEmail(item)}><Mail size={21} className={item.email_sent_at ? "invoice-mail-sent" : ""} /></button>}
+              {canCreate && <button type="button" className="icon-button" aria-label="Abrechnung per E-Mail senden" title={item.email_sent_at ? "Bereits per E-Mail gesendet" : "Per E-Mail senden"} disabled={sendingId === item.id} onClick={() => sendEmail(item)}><span className="invoice-mail-action"><Mail size={21} />{item.email_sent_at && <Check size={14} className="invoice-mail-check" />}</span></button>}
               <button type="button" className="icon-button" aria-label="PDF herunterladen" title="Herunterladen" disabled={downloadingId === item.id} onClick={() => download(item)}><Download size={21} /></button>
               {canCreate && <button type="button" className="icon-button danger-button" aria-label="Abrechnung löschen" title="Abrechnung löschen" onClick={() => { setDeletingInvoice(item); setDeleteError(""); }}><Trash2 size={21} /></button>}
             </div>
