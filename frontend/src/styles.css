@@ -404,10 +404,12 @@ td:first-child { align-items: center; color: #35465e; display: flex; gap: 8px; f
 .release-notes-preview pre { font-family: inherit; font-size: 12px; line-height: 1.55; margin: 8px 0 0; max-height: 180px; overflow: auto; white-space: pre-wrap; }
 .update-confirm-check { margin-top: 12px; }
 .update-job-status { color: #495971; font-size: 13px; font-weight: 650; }
-.update-step-list { border: 1px solid #e7ecf2; border-radius: 8px; max-height: 420px; overflow: auto; padding: 8px 12px; }
-.update-step { align-items: flex-start; display: flex; gap: 10px; padding: 7px 0; }
-.update-step + .update-step { border-top: 1px solid #f0f2f5; }
-.update-step-number { align-items: center; background: #eaf4f0; border-radius: 50%; color: #187347; display: inline-flex; flex: 0 0 auto; font-size: 11px; font-weight: 700; height: 22px; justify-content: center; width: 22px; }
+.update-progress { margin: 18px 0; }
+.update-progress-heading { align-items: center; color: #495971; display: flex; font-size: 12px; gap: 16px; justify-content: space-between; margin-bottom: 10px; }
+.update-progress-heading strong { color: #187347; white-space: nowrap; }
+.update-progress-track { background: #e7ecf2; border-radius: 20px; height: 10px; overflow: hidden; }
+.update-progress-bar { background: #187347; border-radius: inherit; height: 100%; transition: width .3s ease; }
+.update-log-button { margin-bottom: 14px; }
 .update-notice a, .update-settings a { color: inherit; font-weight: 700; }
 .danger-zone .panel-heading { margin-bottom: 12px; }
 .chart-mode-switch { flex: 0 0 auto; }
@@ -454,15 +456,18 @@ td:first-child { align-items: center; color: #35465e; display: flex; gap: 8px; f
 .settings-section-picker select:focus { border-color: #62b78a; box-shadow: 0 0 0 3px #18734719; }
 .settings-page > .update-notice { margin-bottom: 20px; }
 .settings-form { display: flex; flex-direction: column; gap: 20px; }
-.invoice-settings-card > .panel-heading:first-child, .mail-settings-card > .panel-heading:first-child, .email-signature-settings-card > .panel-heading:first-child { margin-bottom: 0; }
+.invoice-settings-card > .panel-heading { margin-bottom: 20px; }
+.mail-settings-card > .panel-heading:first-child, .email-signature-settings-card > .panel-heading:first-child { margin-bottom: 0; }
+.invoice-text-blocks-heading { align-items: center; gap: 12px; }
+.invoice-settings-actions { margin-top: 0; }
 .settings-group-heading { align-items: center; border-top: 1px solid #edf0f4; display: flex; gap: 12px; justify-content: space-between; margin-top: 22px; padding-top: 20px; }
 .settings-group-heading h3 { color: #35465e; font-size: 14px; font-weight: 700; letter-spacing: -.1px; margin: 0; }
 .settings-group-heading p { color: #8a96a7; font-size: 12px; line-height: 1.5; margin: 5px 0 0; }
 .settings-group-heading + .form-grid { margin-top: 16px; }
 .invoice-text-blocks-heading .button { flex: 0 0 auto; }
-.settings-checkbox-grid { margin-top: 16px; }
+.settings-checkbox-grid { margin-top: 0; }
 .settings-checkbox { align-self: center; min-height: 0; }
-.settings-text-block-picker { margin-top: 16px; max-width: 420px; }
+.settings-text-block-picker { margin-top: 0; max-width: 420px; }
 .settings-card-fields { margin-top: 20px; }
 .database-settings .panel-heading, .update-settings .panel-heading { margin-bottom: 18px; }
 .update-version-grid { margin: 0 0 14px; }
@@ -495,7 +500,7 @@ td:first-child { align-items: center; color: #35465e; display: flex; gap: 8px; f
 @media (max-width: 720px) {
   .settings-page .page-heading { align-items: flex-start; flex-direction: column; }
   .settings-section-picker { width: 100%; }
-  .settings-group-heading { align-items: flex-start; flex-wrap: wrap; }
+  .settings-group-heading, .invoice-text-blocks-heading { align-items: flex-start; flex-wrap: wrap; }
   .settings-checkbox-grid { grid-template-columns: 1fr; }
   .settings-text-block-picker { max-width: none; }
   .settings-page .form-actions { flex-wrap: wrap; }

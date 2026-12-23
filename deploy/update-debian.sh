@@ -28,6 +28,10 @@ box_err() {
   box "$@" >&2
 }
 
+progress() {
+  printf 'UPDATE_PROGRESS|%s|%s|%s\n' "$1" "$(date -Iseconds)" "$2"
+}
+
 PACKAGE_MODE=""
 CREATE_BACKUP=true
 while [[ $# -gt 0 ]]; do
@@ -67,7 +71,9 @@ if [[ ! -d "$APP_DIR/backend" || ! -d "$APP_DIR/frontend" || ! -f "$DB_PATH" ]];
   exit 1
 fi
 
+progress 5 "Update wird vorbereitet"
 if [[ "$CREATE_BACKUP" == true ]]; then
+  progress 10 "Sicherungskopien werden erstellt"
   BACKUP_DIR="/var/lib/mieterstrom/backups"
   BACKUP_TIMESTAMP="$(date +%Y%m%d-%H%M%S)"
   APP_BACKUP="$BACKUP_DIR/application-$BACKUP_TIMESTAMP.tar.gz"
@@ -102,9 +108,11 @@ PY
   fi
   box "Backups created: $APP_BACKUP and $DB_BACKUP"
 else
+  progress 10 "Sicherungskopien werden übersprungen"
   box "Backups will not be created."
 fi
 
+progress 20 "Quellcode wird geladen"
 if git -C "$SCRIPT_DIR/.." rev-parse --is-inside-work-tree >/dev/null 2>&1; then
   REPO_DIR="$(git -C "$SCRIPT_DIR/.." rev-parse --show-toplevel)"
 elif git -C "$APP_DIR" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
@@ -146,6 +154,7 @@ else
   box "Python dependencies will not be updated."
 fi
 
+progress 40 "Anwendungsdateien werden kopiert"
 # Copy only versioned app files from the fetched commit, without touching the worktree.
 git -C "$REPO_DIR" archive FETCH_HEAD backend frontend config deploy | tar -x -C "$APP_DIR"
 if git -C "$REPO_DIR" cat-file -e FETCH_HEAD:version.txt 2>/dev/null; then
@@ -157,28 +166,36 @@ install -m 0440 "$APP_DIR/deploy/mieterstrom-update.sudoers" /etc/sudoers.d/miet
 visudo -cf /etc/sudoers.d/mieterstrom-update
 
 if [[ "$PACKAGE_MODE" == "full" ]]; then
+  progress 50 "Python-Abhängigkeiten werden aktualisiert"
   "$APP_DIR/venv/bin/pip" install --upgrade -r "$APP_DIR/backend/requirements.txt"
+else
+  progress 50 "Python-Abhängigkeiten werden übersprungen"
 fi
 
 pushd "$APP_DIR/frontend" >/dev/null
 if [[ "$PACKAGE_MODE" == "full" ]]; then
+  progress 60 "npm-Abhängigkeiten werden aktualisiert"
   npm update
 else
+  progress 60 "npm-Abhängigkeiten werden übersprungen"
   if [[ ! -d node_modules ]]; then
     box_err "node_modules is missing in the frontend. Run the update with 'y' to install the npm dependencies."
     exit 1
   fi
   box "npm dependencies will not be updated."
 fi
+progress 70 "Frontend wird erstellt"
 npm run build
 popd >/dev/null
 
+progress 80 "Frontend-Dateien werden veröffentlicht"
 rm -rf "$WEB_DIR/assets"
 cp -a "$APP_DIR/frontend/dist/." "$WEB_DIR/"
 chown -R root:root "$WEB_DIR"
 # nginx runs as www-data and must not inherit the backend's restrictive umask.
 chmod -R a+rX "$WEB_DIR"
 
+progress 90 "Backend-Dienst wird neu gestartet"
 box "Restarting backend service mieterstrom ..."
 if ! systemctl restart mieterstrom; then
   box_err "ERROR: The backend service could not be restarted. Please check 'systemctl status mieterstrom'."
@@ -190,6 +207,7 @@ if ! systemctl is-active --quiet mieterstrom; then
 fi
 box "Service mieterstrom: restarted and active."
 
+progress 95 "nginx wird neu gestartet"
 box "Restarting nginx ..."
 if ! systemctl restart nginx; then
   box_err "ERROR: nginx could not be restarted. Please check 'systemctl status nginx'."
@@ -201,5 +219,6 @@ if ! systemctl is-active --quiet nginx; then
 fi
 box "Service nginx: restarted and active."
 
+progress 100 "Update abgeschlossen"
 box "Update completed ($PACKAGE_MODE). Backend service mieterstrom and nginx were restarted and verified; frontend files were updated; the database was not changed."
 box "Please note: The application restart may take a few minutes. Wait before opening the portal."

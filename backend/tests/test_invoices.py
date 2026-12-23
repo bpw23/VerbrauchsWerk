@@ -4,7 +4,7 @@ from unittest.mock import patch
 
 import pytest
 from fastapi import HTTPException
-from reportlab.platypus import Table
+from reportlab.platypus import Paragraph, Table
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
@@ -99,6 +99,27 @@ def test_settings_and_monthly_pdf_are_stored_and_downloadable(db):
     assert stored.footer_text == "Footer-Text"
     downloaded = download_invoice_pdf(stored.id, admin, db)
     assert downloaded.body == response.body
+
+
+def test_pdf_contains_creation_date_matching_stored_invoice(db):
+    admin, _primary, renter, _device = make_invoice_data(db)
+    with (
+        patch("app.invoicing.Paragraph", wraps=Paragraph) as paragraph_mock,
+        patch("app.main.build_invoice_pdf", wraps=build_invoice_pdf) as build_mock,
+    ):
+        response = create_invoice_pdf(InvoiceGenerateInput.model_validate({
+            "renter_id": renter.id, "invoice_type": "monthly", "year": 2024, "month": 1,
+        }), admin, db)
+
+    assert response.body.startswith(b"%PDF")
+    stored = db.get(Invoice, list_invoices(user=admin, db=db)[0]["id"])
+    pdf_data = build_mock.call_args.args[0]
+    assert pdf_data["created_at"].replace(tzinfo=None) == stored.created_at.replace(tzinfo=None)
+    expected_label = pdf_data["created_at"].astimezone().strftime("%d.%m.%Y, %H:%M Uhr")
+    assert any(
+        "Erstellt am:" in str(call.args[0]) and expected_label in str(call.args[0])
+        for call in paragraph_mock.call_args_list
+    )
 
 
 def test_invoice_text_blocks_have_defaults_and_can_be_updated(db):

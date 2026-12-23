@@ -1,4 +1,5 @@
 import os
+from datetime import datetime, timezone
 from io import BytesIO
 from pathlib import Path
 from xml.sax.saxutils import escape
@@ -108,7 +109,12 @@ def build_invoice_pdf(data: dict) -> bytes:
     story = []
 
     settings = data.get("settings", {})
+    created_at = data.get("created_at") or datetime.now(timezone.utc)
+    if created_at.tzinfo is None:
+        created_at = created_at.replace(tzinfo=timezone.utc)
+    creation_label = created_at.astimezone().strftime("%d.%m.%Y, %H:%M Uhr")
     story.append(Paragraph(_text(data.get("title", "Energieabrechnung")), styles["Title"]))
+    story.append(Paragraph(f"<b>Erstellt am:</b> {_text(creation_label)}", small))
     story.append(Spacer(1, 6 * mm))
 
     renter = data.get("renter", {})

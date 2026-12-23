@@ -26,6 +26,40 @@ def test_update_job_filters_box_frames_and_completes(tmp_path):
     assert result["status"] == "completed"
     assert result["returncode"] == 0
     assert result["steps"] == ["Creating backup", "Fetching source", "Update complete"]
+    assert result["current_step"] == "Update abgeschlossen"
+    assert result["progress"] == 100
+    assert "Creating backup" in (tmp_path / f"{started['id']}.log").read_text(encoding="utf-8")
+
+
+def test_update_job_exposes_structured_progress_and_detailed_log(tmp_path, monkeypatch):
+    manager = UpdateJobManager(state_dir=tmp_path, command=[
+        sys.executable,
+        "-c",
+        "print('UPDATE_PROGRESS|40|2026-01-01T12:00:00+00:00|Quellcode laden'); "
+        "print('Detail output'); "
+        "print('UPDATE_PROGRESS|100|2026-01-01T12:01:00+00:00|Update abgeschlossen')",
+    ])
+
+    started = manager.start()
+    result = wait_for_job(manager, started["id"])
+
+    assert result["steps"] == ["Quellcode laden", "Update abgeschlossen"]
+    assert result["current_step"] == "Update abgeschlossen"
+    assert result["progress"] == 100
+    log_path = tmp_path / f"{started['id']}.log"
+    log_content = log_path.read_text(encoding="utf-8")
+    assert "Detail output" in log_content
+    assert "UPDATE_PROGRESS|40|2026-01-01T12:00:00+00:00|Quellcode laden" in log_content
+    assert "Update exit code: 0" in log_content
+    assert manager.log_path(started["id"]) == log_path
+    assert manager.log_path("../invalid") is None
+
+    monkeypatch.setenv("SECRET_KEY", "test-secret-key-with-at-least-32-characters")
+    from app import main
+    monkeypatch.setattr(main, "update_jobs", manager)
+    response = main.get_software_update_job_log(started["id"], None)
+    assert response.path == log_path
+    assert f"verbrauchswerk-update-{started['id']}.log" in response.headers["content-disposition"]
 
 
 def test_default_command_forwards_backup_and_package_options(tmp_path, monkeypatch):

@@ -20,6 +20,20 @@ def _clean_step(raw: str) -> str | None:
     return line
 
 
+def _progress_marker(raw: str) -> tuple[int, str] | None:
+    parts = raw.strip().split("|", 3)
+    if len(parts) != 4 or parts[0] != "UPDATE_PROGRESS":
+        return None
+    try:
+        progress = int(parts[1])
+    except ValueError:
+        return None
+    label = parts[3].strip()
+    if not parts[2].strip() or not label or not 0 <= progress <= 100:
+        return None
+    return progress, label
+
+
 class UpdateJobManager:
     def __init__(self, command: list[str] | None = None, state_dir: Path | None = None):
         self._command = command
@@ -49,6 +63,8 @@ class UpdateJobManager:
             "id": job["id"],
             "status": job["status"],
             "steps": list(job["steps"]),
+            "current_step": job["current_step"],
+            "progress": job["progress"],
             "returncode": job["returncode"],
             "error": job["error"],
         }
@@ -65,6 +81,9 @@ class UpdateJobManager:
                 "id": job_id,
                 "status": "running",
                 "steps": [],
+                "current_step": "Update wird gestartet",
+                "progress": 0,
+                "structured": False,
                 "returncode": None,
                 "error": None,
             }
@@ -97,20 +116,42 @@ class UpdateJobManager:
                 while True:
                     line = reader.readline()
                     if line:
+                        marker = _progress_marker(line)
+                        if marker:
+                            progress, label = marker
+                            with self._lock:
+                                job = self._jobs[job_id]
+                                job["structured"] = True
+                                job["progress"] = progress
+                                job["current_step"] = label
+                                if not job["steps"] or job["steps"][-1] != label:
+                                    job["steps"].append(label)
+                            continue
                         step = _clean_step(line)
                         if step:
                             with self._lock:
-                                self._jobs[job_id]["steps"].append(step)
+                                job = self._jobs[job_id]
+                                if not job["structured"]:
+                                    job["current_step"] = step
+                                    if not job["steps"] or job["steps"][-1] != step:
+                                        job["steps"].append(step)
                         continue
                     if process.poll() is not None:
                         break
                     time.sleep(0.1)
             returncode = process.wait()
+            with log_path.open("a", encoding="utf-8") as log:
+                log.write(f"Update exit code: {returncode}\n")
             with self._lock:
                 job = self._jobs[job_id]
                 job["returncode"] = returncode
                 job["status"] = "completed" if returncode == 0 else "failed"
-                if returncode:
+                if returncode == 0:
+                    job["progress"] = 100
+                    job["current_step"] = "Update abgeschlossen"
+                    if job["structured"] and (not job["steps"] or job["steps"][-1] != "Update abgeschlossen"):
+                        job["steps"].append("Update abgeschlossen")
+                else:
                     job["error"] = f"Update-Skript wurde mit Fehlercode {returncode} beendet."
         except Exception as exc:
             with self._lock:
@@ -121,6 +162,15 @@ class UpdateJobManager:
             with self._lock:
                 if self._active_job == job_id:
                     self._active_job = None
+
+    def log_path(self, job_id: str) -> Path | None:
+        try:
+            if uuid.UUID(job_id).hex != job_id:
+                return None
+        except (ValueError, AttributeError):
+            return None
+        path = self._state_dir / f"{job_id}.log"
+        return path if path.is_file() else None
 
     def status(self, job_id: str) -> dict | None:
         with self._lock:

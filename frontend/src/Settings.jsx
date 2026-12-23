@@ -103,7 +103,12 @@ export function SettingsManagement({ onError, onReset }) {
         }
       }).catch(() => {
         setUpdateError("Die Statusabfrage wurde unterbrochen. Der Backend-Neustart kann einige Minuten dauern. Die Seite wird im Hintergrund geprüft und nach dem Neustart automatisch neu geladen.");
-        setUpdateJob((current) => current ? { ...current, status: "restarting" } : current);
+        setUpdateJob((current) => current ? {
+          ...current,
+          status: "restarting",
+          current_step: "Backend-Neustart läuft",
+          progress: 95,
+        } : current);
       });
     }, 1000);
     return () => window.clearInterval(interval);
@@ -260,6 +265,15 @@ export function SettingsManagement({ onError, onReset }) {
     }
   }
 
+  async function downloadUpdateLog() {
+    if (!updateJob?.id) return;
+    try {
+      await downloadApiFile(`/settings/update/jobs/${updateJob.id}/log`);
+    } catch (reason) {
+      setUpdateError(reason.message);
+    }
+  }
+
   async function resetDatabase() {
     const firstConfirmation = window.confirm(
       "Wirklich die gesamte Datenbank löschen? Alle Mieter, Zähler, Messwerte, Benutzer und Abrechnungen werden gelöscht.",
@@ -289,6 +303,8 @@ export function SettingsManagement({ onError, onReset }) {
   const textBlocks = settings.invoice_text_blocks || [];
   const selectedTextBlock = textBlocks[selectedTextBlockIndex];
   const showFormSection = ["invoices", "mail", "signature"].includes(activeSection);
+  const updateProgress = Math.min(100, Math.max(0, Number(updateJob?.progress) || 0));
+  const updateCurrentStep = updateJob?.current_step || "Update wird gestartet";
 
   return <div className="settings-page">
     <PageHeading eyebrow="VERWALTUNG" title="Einstellungen"
@@ -304,50 +320,55 @@ export function SettingsManagement({ onError, onReset }) {
     </div>}
     {showFormSection && <form className="settings-form" onSubmit={save}>
       {loading ? <div className="panel"><div className="table-empty">Einstellungen werden geladen…</div></div> : <>
-        {activeSection === "invoices" && <section className="panel invoice-settings-card">
-          <div className="panel-heading"><div><h2>Abrechnungen</h2>
-            <p>Absenderadresse, automatisches Erstellen und Textbausteine.</p></div><Settings2 size={23} /></div>
-          <div className="settings-group-heading"><div><h3>Absenderadresse</h3></div></div>
-          <div className="form-grid">
-            <label className="field-label">Name<input required maxLength={160} value={settings.issuer_name} onChange={(event) => update("issuer_name", event.target.value)} /></label>
-            <label className="field-label">Straße<input maxLength={255} value={settings.issuer_street} onChange={(event) => update("issuer_street", event.target.value)} /></label>
-            <label className="field-label">PLZ<input maxLength={20} value={settings.issuer_postal_code} onChange={(event) => update("issuer_postal_code", event.target.value)} /></label>
-            <label className="field-label">Ort<input maxLength={120} value={settings.issuer_city} onChange={(event) => update("issuer_city", event.target.value)} /></label>
-            <label className="field-label">E-Mail<input type="email" maxLength={255} value={settings.issuer_email} onChange={(event) => update("issuer_email", event.target.value)} /></label>
-            <label className="field-label">Telefon<input maxLength={80} value={settings.issuer_phone} onChange={(event) => update("issuer_phone", event.target.value)} /></label>
-          </div>
-          <div className="settings-group-heading"><div><h3>Automatische Erstellung</h3>
-            <p>Monatliche und jährliche Abrechnungen für alle Mieter.</p></div></div>
-          <div className="form-grid settings-checkbox-grid">
-            <label className="checkbox-field settings-checkbox"><input type="checkbox" checked={settings.auto_monthly_invoices} onChange={(event) => update("auto_monthly_invoices", event.target.checked)} /> Monatliche Abrechnungen automatisch erstellen</label>
-            <label className="checkbox-field settings-checkbox"><input type="checkbox" checked={settings.auto_yearly_invoices} onChange={(event) => update("auto_yearly_invoices", event.target.checked)} /> Jährliche Abrechnungen automatisch erstellen</label>
-          </div>
-          <p className="field-help">Monatsabrechnungen werden für den vorherigen Monat, Jahresabrechnungen für das vorige Jahr erzeugt.</p>
-          <div className="settings-group-heading invoice-text-blocks-heading"><div><h3>Textbausteine</h3>
-            <p>Standardtexte für Kopf- und Fußtext im Abrechnungsdialog.</p></div>
-            <button type="button" className="button button-secondary" onClick={addTextBlock}><Plus size={18} />Neu anlegen</button>
-          </div>
-          <label className="field-label settings-text-block-picker">Textbaustein zum Bearbeiten
-            <select value={selectedTextBlockIndex < 0 ? "" : selectedTextBlockIndex} disabled={!textBlocks.length} onChange={(event) => setSelectedTextBlockIndex(event.target.value === "" ? -1 : Number(event.target.value))}>
-              <option value="">{textBlocks.length ? "Textbaustein auswählen…" : "Keine Textbausteine vorhanden"}</option>
-              {textBlocks.map((block, index) => <option value={index} key={index}>{block.name || `Baustein ${index + 1}`}</option>)}
-            </select>
-          </label>
-          {selectedTextBlock && <div className="text-block-editor">
-            <div className="settings-group-heading"><div><h3>Baustein {selectedTextBlockIndex + 1}</h3></div>
-              <button type="button" className="icon-button danger-button" aria-label="Ausgewählten Textbaustein löschen" title="Textbaustein löschen" onClick={() => removeTextBlock(selectedTextBlockIndex)}><Trash2 size={19} /></button>
-            </div>
+        {activeSection === "invoices" && <>
+          <section className="panel invoice-settings-card">
+            <div className="panel-heading"><div><h2>Absenderadresse</h2>
+              <p>Absenderangaben auf allen Abrechnungen.</p></div><Settings2 size={23} /></div>
             <div className="form-grid">
-              <label className="field-label">Name<input required maxLength={160} value={selectedTextBlock.name} onChange={(event) => updateTextBlock(selectedTextBlockIndex, "name", event.target.value)} /></label>
-              <label className="field-label">Position<select value={selectedTextBlock.position} onChange={(event) => updateTextBlock(selectedTextBlockIndex, "position", event.target.value)}><option value="header">Oben (Kopftext)</option><option value="footer">Unten (Fußtext)</option></select></label>
-              <label className="field-label form-span-2">Text<textarea required maxLength={2000} value={selectedTextBlock.text} onChange={(event) => updateTextBlock(selectedTextBlockIndex, "text", event.target.value)} /></label>
+              <label className="field-label">Name<input required maxLength={160} value={settings.issuer_name} onChange={(event) => update("issuer_name", event.target.value)} /></label>
+              <label className="field-label">Straße<input maxLength={255} value={settings.issuer_street} onChange={(event) => update("issuer_street", event.target.value)} /></label>
+              <label className="field-label">PLZ<input maxLength={20} value={settings.issuer_postal_code} onChange={(event) => update("issuer_postal_code", event.target.value)} /></label>
+              <label className="field-label">Ort<input maxLength={120} value={settings.issuer_city} onChange={(event) => update("issuer_city", event.target.value)} /></label>
+              <label className="field-label">E-Mail<input type="email" maxLength={255} value={settings.issuer_email} onChange={(event) => update("issuer_email", event.target.value)} /></label>
+              <label className="field-label">Telefon<input maxLength={80} value={settings.issuer_phone} onChange={(event) => update("issuer_phone", event.target.value)} /></label>
             </div>
-          </div>}
-          {!textBlocks.length && <p className="field-help">Noch keine Textbausteine angelegt.</p>}
-          <div className="form-actions">
+          </section>
+          <section className="panel invoice-settings-card">
+            <div className="panel-heading"><div><h2>Automatische Erstellung</h2>
+              <p>Monatliche und jährliche Abrechnungen für alle Mieter.</p></div><RefreshCw size={23} /></div>
+            <div className="form-grid settings-checkbox-grid">
+              <label className="checkbox-field settings-checkbox"><input type="checkbox" checked={settings.auto_monthly_invoices} onChange={(event) => update("auto_monthly_invoices", event.target.checked)} /> Monatliche Abrechnungen automatisch erstellen</label>
+              <label className="checkbox-field settings-checkbox"><input type="checkbox" checked={settings.auto_yearly_invoices} onChange={(event) => update("auto_yearly_invoices", event.target.checked)} /> Jährliche Abrechnungen automatisch erstellen</label>
+            </div>
+            <p className="field-help">Monatsabrechnungen werden für den vorherigen Monat, Jahresabrechnungen für das vorige Jahr erzeugt.</p>
+          </section>
+          <section className="panel invoice-settings-card">
+            <div className="panel-heading invoice-text-blocks-heading"><div><h2>Textbausteine</h2>
+              <p>Standardtexte für Kopf- und Fußtext im Abrechnungsdialog.</p></div>
+              <button type="button" className="button button-secondary" onClick={addTextBlock}><Plus size={18} />Neu anlegen</button>
+            </div>
+            <label className="field-label settings-text-block-picker">Textbaustein zum Bearbeiten
+              <select value={selectedTextBlockIndex < 0 ? "" : selectedTextBlockIndex} disabled={!textBlocks.length} onChange={(event) => setSelectedTextBlockIndex(event.target.value === "" ? -1 : Number(event.target.value))}>
+                <option value="">{textBlocks.length ? "Textbaustein auswählen…" : "Keine Textbausteine vorhanden"}</option>
+                {textBlocks.map((block, index) => <option value={index} key={index}>{block.name || `Baustein ${index + 1}`}</option>)}
+              </select>
+            </label>
+            {selectedTextBlock && <div className="text-block-editor">
+              <div className="settings-group-heading"><div><h3>Baustein {selectedTextBlockIndex + 1}</h3></div>
+                <button type="button" className="icon-button danger-button" aria-label="Ausgewählten Textbaustein löschen" title="Textbaustein löschen" onClick={() => removeTextBlock(selectedTextBlockIndex)}><Trash2 size={19} /></button>
+              </div>
+              <div className="form-grid">
+                <label className="field-label">Name<input required maxLength={160} value={selectedTextBlock.name} onChange={(event) => updateTextBlock(selectedTextBlockIndex, "name", event.target.value)} /></label>
+                <label className="field-label">Position<select value={selectedTextBlock.position} onChange={(event) => updateTextBlock(selectedTextBlockIndex, "position", event.target.value)}><option value="header">Oben (Kopftext)</option><option value="footer">Unten (Fußtext)</option></select></label>
+                <label className="field-label form-span-2">Text<textarea required maxLength={2000} value={selectedTextBlock.text} onChange={(event) => updateTextBlock(selectedTextBlockIndex, "text", event.target.value)} /></label>
+              </div>
+            </div>}
+            {!textBlocks.length && <p className="field-help">Noch keine Textbausteine angelegt.</p>}
+          </section>
+          <div className="form-actions invoice-settings-actions">
             <button type="submit" className="button button-primary" disabled={busy}>{busy ? "Speichern…" : "Abrechnungseinstellungen speichern"}</button>
           </div>
-        </section>}
+        </>}
 
         {activeSection === "mail" && <section className="panel mail-settings-card">
           <div className="panel-heading"><div><h2>E-Mail & SMTP</h2>
@@ -442,8 +463,14 @@ export function SettingsManagement({ onError, onReset }) {
     {updateModalOpen && <Modal title="Softwareupdate" onClose={() => setUpdateModalOpen(false)} wide>
       <p className="update-job-status">{!updateJob ? "Update-Prozess wird gestartet…" : updateJob.status === "running" ? "Update läuft. Bitte warten…" : updateJob.status === "restarting" ? "Backend-Neustart läuft. Die Seite wird im Hintergrund geprüft und danach automatisch neu geladen." : updateJob.status === "completed" ? "Update abgeschlossen. Der Neustart kann einige Minuten dauern." : "Update fehlgeschlagen."}</p>
       <Notice text={updateError} kind="error" />
+      <div className="update-progress">
+        <div className="update-progress-heading"><span>{updateCurrentStep}</span><strong>{updateProgress} %</strong></div>
+        <div className="update-progress-track" role="progressbar" aria-label="Update-Fortschritt" aria-valuemin={0} aria-valuemax={100} aria-valuenow={updateProgress}>
+          <div className="update-progress-bar" style={{ width: `${updateProgress}%` }} />
+        </div>
+      </div>
       {updateJob && <>
-        <div className="update-step-list">{(updateJob.steps || []).map((step, index) => <div className="update-step" key={`${index}-${step}`}><span className="update-step-number">{index + 1}</span><span>{step}</span></div>)}</div>
+        <button type="button" className="button button-secondary update-log-button" onClick={downloadUpdateLog}><Download size={18} />Detailiertes Log herunterladen</button>
         <Notice text={updateJob.error} kind="error" />
       </>}
       <div className="form-actions"><button type="button" className="button button-secondary" onClick={() => setUpdateModalOpen(false)}>Schließen</button></div>

@@ -2225,6 +2225,21 @@ def get_software_update_job(
     return job
 
 
+@app.get("/api/settings/update/jobs/{job_id}/log")
+def get_software_update_job_log(
+    job_id: str,
+    _admin: User = Depends(require_admin),
+):
+    path = update_jobs.log_path(job_id)
+    if path is None:
+        raise HTTPException(status_code=404, detail="Update-Log nicht gefunden")
+    return FileResponse(
+        path,
+        filename=f"verbrauchswerk-update-{job_id}.log",
+        media_type="text/plain",
+    )
+
+
 def _database_statistics(db: Session) -> dict:
     models = {
         "users": User,
@@ -2496,8 +2511,10 @@ def create_invoice_pdf(
         title = f"Energieabrechnung {data.year}"
         period_suffix = f"{data.year}-jahr"
     settings = _invoice_settings(db)
+    created_at = utc_now()
     pdf_content = build_invoice_pdf({
         "title": title,
+        "created_at": created_at,
         "invoice_type": data.invoice_type,
         "settings": _invoice_settings_payload(settings),
         "renter": {
@@ -2526,6 +2543,7 @@ def create_invoice_pdf(
         footer_text=data.footer_text,
         filename=filename,
         pdf_content=pdf_content,
+        created_at=created_at,
     )
     db.add(invoice)
     db.commit()
