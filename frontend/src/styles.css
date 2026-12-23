@@ -442,6 +442,9 @@ td:first-child { align-items: center; color: #35465e; display: flex; gap: 8px; f
 .log-delete-controls .field-label { flex: 1 1 320px; margin: 0; }
 .log-delete-controls .button { flex: 0 0 auto; }
 .tenant-last-reading { margin: 0 0 16px; }
+.tenant-value-input { align-items: center; display: flex; gap: 8px; margin-top: 7px; }
+.tenant-value-input input { flex: 1; margin-top: 0; min-width: 0; }
+.tenant-value-input span { color: #77849a; flex: 0 0 auto; font-size: 12px; font-weight: 450; }
 .tenant-reading-warning { margin-top: 16px; }
 .tenant-meter-row .button { flex: 0 0 auto; }
 .reading-admin-controls { align-items: end; display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 16px; }

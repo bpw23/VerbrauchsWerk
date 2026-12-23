@@ -1525,7 +1525,7 @@ def create_tenant_reading(
         point_id=point.id,
         timestamp=_db_datetime(data.timestamp, db),
         value=data.value,
-        comment=data.comment,
+        comment="Mieterablesung",
     )
     db.add(reading)
     _log_event(

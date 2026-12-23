@@ -17,7 +17,14 @@ function TenantReadingModal({ meter, onClose, onSaved }) {
   const [value, setValue] = useState("");
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
+  const [awaitingConfirmation, setAwaitingConfirmation] = useState(false);
   const selectedPoint = points.find((point) => String(point.id) === String(pointId));
+
+  function updateField(setter, nextValue) {
+    setter(nextValue);
+    setAwaitingConfirmation(false);
+    setNotice("");
+  }
 
   async function save(event) {
     event.preventDefault();
@@ -27,7 +34,11 @@ function TenantReadingModal({ meter, onClose, onSaved }) {
       setNotice("Messpunkt, Ablesezeitpunkt und ein gültiger Messwert sind erforderlich.");
       return;
     }
-    if (!window.confirm(readingWarning)) return;
+    if (!awaitingConfirmation) {
+      setAwaitingConfirmation(true);
+      setNotice("");
+      return;
+    }
     setBusy(true);
     setNotice("");
     try {
@@ -48,7 +59,7 @@ function TenantReadingModal({ meter, onClose, onSaved }) {
     }
   }
 
-  return <Modal title={`Ablesen · ${meter.name}`} description={`Zählernummer ${meter.meter_number || "—"}`} onClose={onClose}>
+  return <Modal title={`Ablesen · ${meter.name}`} onClose={onClose}>
     {points.length ? <form className="management-form" onSubmit={save}>
       <div className="info-card tenant-last-reading">
         <Info size={20} />
@@ -60,18 +71,17 @@ function TenantReadingModal({ meter, onClose, onSaved }) {
       </div>
       <div className="form-grid">
         <label className="field-label">Zählernummer<input readOnly value={meter.meter_number || ""} /></label>
-        <label className="field-label">Messpunkt<select required autoFocus value={pointId} onChange={(event) => setPointId(event.target.value)}>
+        <label className="field-label">Messpunkt<select required autoFocus value={pointId} onChange={(event) => updateField(setPointId, event.target.value)}>
           <option value="">Messpunkt auswählen</option>{points.map((point) => <option value={point.id} key={point.id}>{point.name}{point.unit ? ` (${point.unit})` : ""}</option>)}
         </select></label>
-        <label className="field-label">Ablesezeitpunkt<input required type="datetime-local" value={timestamp} onChange={(event) => setTimestamp(event.target.value)} /></label>
-        <label className="field-label">Messwert<input required type="number" step="any" value={value} onChange={(event) => setValue(event.target.value)} /></label>
-        <label className="field-label">Einheit<input readOnly value={selectedPoint?.unit || ""} placeholder="Aus Messpunkt" /></label>
+        <label className="field-label">Ablesezeitpunkt<input required type="datetime-local" value={timestamp} onChange={(event) => updateField(setTimestamp, event.target.value)} /></label>
+        <label className="field-label">Messwert<div className="tenant-value-input"><input required type="number" step="any" value={value} onChange={(event) => updateField(setValue, event.target.value)} /><span>{selectedPoint?.unit || ""}</span></div></label>
       </div>
-      <div className="notice notice-error tenant-reading-warning"><strong>Wichtig:</strong> {readingWarning}</div>
+      {awaitingConfirmation && <div className="notice notice-error tenant-reading-warning"><strong>Wichtig:</strong> {readingWarning}</div>}
       <Notice text={notice} kind="error" />
       <div className="form-actions">
         <button type="button" className="button button-secondary" onClick={onClose}>Abbrechen</button>
-        <button className="button button-primary" disabled={busy}><ClipboardPlus size={19} />{busy ? "Wird übermittelt…" : "Messwert übermitteln"}</button>
+        <button className="button button-primary" disabled={busy}><ClipboardPlus size={19} />{busy ? "Wird übermittelt…" : awaitingConfirmation ? "Geprüfte Messwerte übermitteln" : "Messwert übermitteln"}</button>
       </div>
     </form> : <>
       <p className="field-help">Für diesen Zähler sind keine aktiven Messpunkte konfiguriert.</p>

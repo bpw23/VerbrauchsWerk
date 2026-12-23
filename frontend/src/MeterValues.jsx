@@ -122,6 +122,7 @@ export function MeterReadingsAdminModal({ meter, onClose }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [dateFilter, setDateFilter] = useState("");
+  const [commentFilter, setCommentFilter] = useState("");
   const [editingId, setEditingId] = useState(null);
   const [editForm, setEditForm] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -144,8 +145,9 @@ export function MeterReadingsAdminModal({ meter, onClose }) {
 
   const filteredReadings = useMemo(() => readings
     .filter((reading) => !dateFilter || localDayKey(reading.timestamp) === dateFilter)
+    .filter((reading) => !commentFilter || (reading.comment || "") === commentFilter)
     .slice()
-    .sort((left, right) => new Date(right.timestamp) - new Date(left.timestamp)), [readings, dateFilter]);
+    .sort((left, right) => new Date(right.timestamp) - new Date(left.timestamp)), [readings, dateFilter, commentFilter]);
 
   function startEdit(reading) {
     setEditingId(reading.id);
@@ -214,7 +216,8 @@ export function MeterReadingsAdminModal({ meter, onClose }) {
   return <Modal title={`Messwerte verwalten · ${meter.name}`} description={`Zählernummer ${meter.meter_number || "—"} · Bearbeiten und Löschen nur für Administratoren`} onClose={onClose} wide>
     <div className="reading-admin-controls">
       <label className="field-label">Ablesedatum (exakt ein Tag)<input type="date" value={dateFilter} onChange={(event) => setDateFilter(event.target.value)} /></label>
-      {dateFilter && <button type="button" className="button button-secondary" onClick={() => setDateFilter("")}>Filter zurücksetzen</button>}
+      <label className="field-label">Kommentar (exakt)<input type="text" value={commentFilter} placeholder="z. B. Mieterablesung" onChange={(event) => setCommentFilter(event.target.value)} /></label>
+      {(dateFilter || commentFilter) && <button type="button" className="button button-secondary" onClick={() => { setDateFilter(""); setCommentFilter(""); }}>Filter zurücksetzen</button>}
     </div>
     <Notice text={notice} kind={noticeKind} />
     {editForm && <form className="reading-edit-form" onSubmit={saveEdit}>
@@ -233,7 +236,7 @@ export function MeterReadingsAdminModal({ meter, onClose }) {
           <td><div className="row-actions"><button type="button" className="icon-button" aria-label="Messwert bearbeiten" title="Bearbeiten" disabled={busy} onClick={() => startEdit(reading)}><Pencil size={19} /></button><button type="button" className="icon-button danger-button" aria-label="Messwert löschen" title="Löschen" disabled={busy} onClick={() => removeReading(reading)}><Trash2 size={19} /></button></div></td>
         </tr>)}</tbody>
       </table>
-      {!filteredReadings.length && <div className="table-empty">{dateFilter ? "Keine Messwerte an diesem Tag." : "Für diesen Zähler sind noch keine Messwerte vorhanden."}</div>}
+      {!filteredReadings.length && <div className="table-empty">{dateFilter || commentFilter ? "Keine Messwerte für die gewählten Filter." : "Für diesen Zähler sind noch keine Messwerte vorhanden."}</div>}
     </div>}
   </Modal>;
 }

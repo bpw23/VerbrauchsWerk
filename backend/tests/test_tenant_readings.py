@@ -71,12 +71,14 @@ def test_tenant_can_list_and_create_reading_for_enabled_manual_meter(db):
             "point_id": meter["points"][0]["id"],
             "timestamp": "2026-01-15T10:30:00+01:00",
             "value": 123.45,
+            "comment": "Vom Mieter übermittelter Text",
         }),
         tenant_user,
         db,
     )
     assert result["value"] == 123.45
     assert result["timestamp"] == "2026-01-15T09:30:00+00:00"
+    assert result["comment"] == "Mieterablesung"
 
 
 def test_tenant_sees_latest_reading_for_each_point(db):
