@@ -15,6 +15,7 @@ from app.main import (
     create_meter,
     create_tenant_reading,
     delete_reading,
+    get_tenant_reading_meter,
     list_tenant_reading_meters,
     update_reading,
 )
@@ -104,7 +105,10 @@ def test_tenant_sees_latest_reading_for_each_point(db):
         )
 
     visible = list_tenant_reading_meters(user=tenant_user, db=db)
-    points = {point["name"]: point for point in visible[0]["points"]}
+    assert all("last_reading" not in point for point in visible[0]["points"])
+
+    detail = get_tenant_reading_meter(meter["id"], tenant_user, db)
+    points = {point["name"]: point for point in detail["points"]}
 
     assert points["Wirkenergie"]["last_reading"] == {
         "timestamp": "2026-01-20T10:30:00+00:00", "value": 110.0,

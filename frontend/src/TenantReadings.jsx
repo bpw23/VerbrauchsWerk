@@ -11,14 +11,36 @@ function localDateTimeInputValue() {
 }
 
 function TenantReadingModal({ meter, onClose, onSaved }) {
-  const points = (meter.points || []).filter((point) => point.id);
+  const [points, setPoints] = useState(() => (meter.points || []).filter((point) => point.id));
   const [pointId, setPointId] = useState(() => String(points[0]?.id || ""));
   const [timestamp, setTimestamp] = useState(localDateTimeInputValue);
   const [value, setValue] = useState("");
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
   const [awaitingConfirmation, setAwaitingConfirmation] = useState(false);
+  const [lastReadingsLoading, setLastReadingsLoading] = useState(true);
+  const [lastReadingsError, setLastReadingsError] = useState("");
   const selectedPoint = points.find((point) => String(point.id) === String(pointId));
+
+  useEffect(() => {
+    let active = true;
+    setLastReadingsLoading(true);
+    setLastReadingsError("");
+    api(`/tenant/meters/${meter.id}`).then((details) => {
+      if (!active) return;
+      const nextPoints = (details.points || []).filter((point) => point.id);
+      setPoints(nextPoints);
+      setPointId((current) => nextPoints.some((point) => String(point.id) === String(current))
+        ? current : String(nextPoints[0]?.id || ""));
+    }).catch((reason) => {
+      if (!active) return;
+      setLastReadingsError(reason.message);
+      setNotice(reason.message);
+    }).finally(() => {
+      if (active) setLastReadingsLoading(false);
+    });
+    return () => { active = false; };
+  }, [meter.id]);
 
   function updateField(setter, nextValue) {
     setter(nextValue);
@@ -64,9 +86,13 @@ function TenantReadingModal({ meter, onClose, onSaved }) {
       <div className="info-card tenant-last-reading">
         <Info size={20} />
         <div><strong>Letzter Messwert · {selectedPoint?.name}</strong>
-          <p>{selectedPoint?.last_reading
-            ? <>{Number(selectedPoint.last_reading.value).toLocaleString("de-DE", { maximumFractionDigits: 6 })} {selectedPoint.unit} am {dateTime(selectedPoint.last_reading.timestamp)}</>
-            : "Für diesen Messpunkt sind noch keine Messwerte vorhanden."}</p>
+          <p>{lastReadingsLoading
+            ? "Letzte Messwerte werden geladen…"
+            : lastReadingsError
+              ? "Letzte Messwerte konnten nicht geladen werden."
+              : selectedPoint?.last_reading
+                ? <>{Number(selectedPoint.last_reading.value).toLocaleString("de-DE", { maximumFractionDigits: 6 })} {selectedPoint.unit} am {dateTime(selectedPoint.last_reading.timestamp)}</>
+                : "Für diesen Messpunkt sind noch keine Messwerte vorhanden."}</p>
         </div>
       </div>
       <div className="form-grid">

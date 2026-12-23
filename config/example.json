@@ -34,7 +34,7 @@
                     "offset": 0
                   },
                   "unit": "W",
-                  "comment": "Beispieladresse - vor Verwendung prüfen",
+                  "comment": "",
                   "enabled": false
                 }
               ]
@@ -61,7 +61,7 @@
                     "offset": 0
                   },
                   "unit": "kWh",
-                  "comment": "Beispieladresse - Registerkarte des Zählers prüfen",
+                  "comment": "",
                   "enabled": false
                 }
               ]

@@ -26,7 +26,7 @@
           "offset": 0
         },
         "unit": "kWh",
-        "comment": "40001/2: float, Energie kWh",
+        "comment": "",
         "enabled": true
       },
       {
@@ -41,7 +41,7 @@
           "offset": 0
         },
         "unit": "m³",
-        "comment": "40003/4: float, Volumen m³",
+        "comment": "",
         "enabled": true
       },
       {
@@ -56,7 +56,7 @@
           "offset": 0
         },
         "unit": "kW",
-        "comment": "40005/6: float, Leistung kW",
+        "comment": "",
         "enabled": true
       },
       {
@@ -71,7 +71,7 @@
           "offset": 0
         },
         "unit": "m³/h",
-        "comment": "40007/8: float, Durchfluss; Einheit m³/h angenommen",
+        "comment": "",
         "enabled": true
       },
       {
@@ -86,7 +86,7 @@
           "offset": 0
         },
         "unit": "°C",
-        "comment": "40009: uint16, Vorlauf ×10",
+        "comment": "",
         "enabled": true
       },
       {
@@ -101,7 +101,7 @@
           "offset": 0
         },
         "unit": "°C",
-        "comment": "40010: uint16, Rücklauf ×10",
+        "comment": "",
         "enabled": true
       },
       {
@@ -116,7 +116,7 @@
           "offset": 0
         },
         "unit": "K",
-        "comment": "40011: uint16, ΔT ×10",
+        "comment": "",
         "enabled": true
       },
       {
@@ -131,7 +131,7 @@
           "offset": 0
         },
         "unit": "h",
-        "comment": "40012/13: uint32, Betriebsstunden",
+        "comment": "",
         "enabled": true
       },
       {
@@ -146,7 +146,7 @@
           "offset": 0
         },
         "unit": "",
-        "comment": "40014: uint16, Fehlercode",
+        "comment": "",
         "enabled": true
       },
       {
@@ -161,7 +161,7 @@
           "offset": 0
         },
         "unit": "",
-        "comment": "40015/16: uint32, Seriennummer",
+        "comment": "",
         "enabled": true
       }
     ]

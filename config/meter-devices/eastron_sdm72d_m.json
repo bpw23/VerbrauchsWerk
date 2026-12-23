@@ -26,7 +26,7 @@
           "offset": 0
         },
         "unit": "V",
-        "comment": "Input-Register 30001 (PDU-Adresse 0x0000)",
+        "comment": "",
         "enabled": true
       },
       {
@@ -41,7 +41,7 @@
           "offset": 0
         },
         "unit": "A",
-        "comment": "Input-Register 30007 (PDU-Adresse 0x0006)",
+        "comment": "",
         "enabled": true
       },
       {
@@ -56,7 +56,7 @@
           "offset": 0
         },
         "unit": "W",
-        "comment": "Input-Register 30053 (PDU-Adresse 0x0034)",
+        "comment": "",
         "enabled": true
       },
       {
@@ -71,7 +71,7 @@
           "offset": 0
         },
         "unit": "kWh",
-        "comment": "Input-Register 30073 (PDU-Adresse 0x0048)",
+        "comment": "",
         "enabled": true
       }
     ]

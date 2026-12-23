@@ -46,7 +46,7 @@ export function PageHeading({ eyebrow, title, description, children }) {
   </div>;
 }
 
-export function Modal({ title, description, onClose, children, wide = false, actions = null, details = null }) {
+export function Modal({ title, description, onClose, children, wide = false, fullscreen = false, actions = null, details = null }) {
   useEffect(() => {
     function closeOnEscape(event) {
       if (event.key === "Escape") onClose();
@@ -55,10 +55,10 @@ export function Modal({ title, description, onClose, children, wide = false, act
     return () => document.removeEventListener("keydown", closeOnEscape);
   }, [onClose]);
 
-  return <div className="modal-backdrop" onMouseDown={(event) => {
+  return <div className={`modal-backdrop ${fullscreen ? "modal-backdrop-fullscreen" : ""}`} onMouseDown={(event) => {
     if (event.target === event.currentTarget) onClose();
   }}>
-    <div className={`modal-card ${wide ? "modal-card-wide" : ""}`} role="dialog" aria-modal="true" aria-label={title}>
+    <div className={`modal-card ${wide ? "modal-card-wide" : ""} ${fullscreen ? "modal-card-fullscreen" : ""}`} role="dialog" aria-modal="true" aria-label={title}>
       <div className="panel-heading modal-heading"><div className="modal-heading-content">
         <div className="modal-title-row"><h2>{title}</h2>{actions}{details && <div className="modal-header-details">{details}</div>}</div>
         {description && <p>{description}</p>}</div>
@@ -172,6 +172,18 @@ export function RenterManagement({ onError }) {
     }
   }
 
+  const activeRenters = items.filter((item) => !item.is_former);
+  const formerRenters = items.filter((item) => item.is_former);
+
+  function renderRenter(item) {
+    return <div className="management-row" key={item.id}>
+      <div><strong>{item.first_name} {item.last_name}</strong><span>{item.username || "Kein primärer Lesezugang"} · {item.city || "Ort nicht angegeben"}</span>
+        <span>Einzug: {item.move_in_date || "nicht gesetzt"} · {item.is_former ? `Auszug: ${item.move_out_date}` : "aktiver Mieter"}</span></div>
+      <div className="row-actions"><button type="button" className="icon-button" aria-label="Bearbeiten" title="Bearbeiten" onClick={() => edit(item)}><Pencil size={21} /></button>
+        <button type="button" className="icon-button danger-button" aria-label="Löschen" title="Löschen" onClick={() => remove(item)}><Trash2 size={21} /></button></div>
+    </div>;
+  }
+
   return <>
     <PageHeading eyebrow="MIETER VERWALTEN" title="Mieter"
       description="Personendaten und zugehörige Lesezugänge werden in der Datenbank gespeichert." />
@@ -199,15 +211,16 @@ export function RenterManagement({ onError }) {
       </form></Modal>}
       <div className="panel management-list-panel">
         <div className="panel-heading"><div><h2>Vorhandene Mieter</h2><p>Mieter und ihre Lesezugänge werden verwaltet.</p></div><div className="heading-actions"><span className="count-pill">{items.length}</span><button type="button" className="button button-primary" onClick={openCreate}><Plus size={21} /> Neuer Mieter</button></div></div>
-        {loading ? <div className="table-empty">Mieter werden geladen…</div> : <div className="management-list">
-          {items.map((item) => <div className="management-row" key={item.id}>
-            <div><strong>{item.first_name} {item.last_name}</strong><span>{item.username || "Kein primärer Lesezugang"} · {item.city || "Ort nicht angegeben"}</span>
-              <span>Einzug: {item.move_in_date || "nicht gesetzt"} · {item.is_former ? `Auszug: ${item.move_out_date}` : "aktiver Mieter"}</span></div>
-            <div className="row-actions"><button type="button" className="icon-button" aria-label="Bearbeiten" title="Bearbeiten" onClick={() => edit(item)}><Pencil size={21} /></button>
-              <button type="button" className="icon-button danger-button" aria-label="Löschen" title="Löschen" onClick={() => remove(item)}><Trash2 size={21} /></button></div>
-          </div>)}
-          {!items.length && <div className="table-empty">Noch keine Mieter angelegt.</div>}
-        </div>}
+        {loading ? <div className="table-empty">Mieter werden geladen…</div> : !items.length ? <div className="table-empty">Noch keine Mieter angelegt.</div> : <>
+          <section className="renter-group">
+            <div className="renter-group-heading"><h3>Aktive Mieter</h3><span className="count-pill">{activeRenters.length}</span></div>
+            <div className="management-list">{activeRenters.map(renderRenter)}{!activeRenters.length && <div className="table-empty">Keine aktiven Mieter.</div>}</div>
+          </section>
+          <section className="renter-group">
+            <div className="renter-group-heading"><h3>Ausgezogene Mieter</h3><span className="count-pill">{formerRenters.length}</span></div>
+            <div className="management-list">{formerRenters.map(renderRenter)}{!formerRenters.length && <div className="table-empty">Keine ausgezogenen Mieter.</div>}</div>
+          </section>
+        </>}
         {!formOpen && <Notice text={notice} kind={noticeKind} />}
       </div>
     </div>

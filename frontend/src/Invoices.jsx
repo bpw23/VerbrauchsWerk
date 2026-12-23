@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Check, Download, FileText, Mail, RefreshCw, Trash2 } from "lucide-react";
-import { api, dateTime, downloadApiFile } from "./api.js";
+import { api, apiFileUrl, dateTime, downloadApiFile } from "./api.js";
 import { Modal, Notice, PageHeading } from "./Management.jsx";
 
 const monthNames = [
@@ -34,6 +34,8 @@ export function InvoiceManagement({ onError, canCreate = true }) {
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [downloadingId, setDownloadingId] = useState(null);
+  const [previewingId, setPreviewingId] = useState(null);
+  const [pdfPreview, setPdfPreview] = useState(null);
   const [sendingId, setSendingId] = useState(null);
   const [createOpen, setCreateOpen] = useState(false);
   const [deletingInvoice, setDeletingInvoice] = useState(null);
@@ -58,6 +60,10 @@ export function InvoiceManagement({ onError, canCreate = true }) {
   }, [canCreate, onError]);
 
   useEffect(() => { load(); }, [load]);
+
+  useEffect(() => () => {
+    if (pdfPreview?.url) URL.revokeObjectURL(pdfPreview.url);
+  }, [pdfPreview]);
 
   async function generate(event) {
     event.preventDefault();
@@ -98,6 +104,20 @@ export function InvoiceManagement({ onError, canCreate = true }) {
       setNotice(reason.message);
     } finally {
       setDownloadingId(null);
+    }
+  }
+
+  async function preview(item) {
+    setPreviewingId(item.id);
+    setNotice("");
+    try {
+      const url = await apiFileUrl(`/invoices/${item.id}/pdf`);
+      setPdfPreview({ item, url });
+    } catch (reason) {
+      setNoticeKind("error");
+      setNotice(reason.message);
+    } finally {
+      setPreviewingId(null);
     }
   }
 
@@ -180,7 +200,7 @@ export function InvoiceManagement({ onError, canCreate = true }) {
 
     <div className="management-layout invoice-layout invoice-list-only">
       <div className="panel management-list-panel">
-        <div className="panel-heading"><div><h2>{canCreate ? "Erzeugte Abrechnungen" : "Meine Abrechnungen"}</h2><p>{canCreate ? "Gespeicherte PDFs können erneut heruntergeladen werden." : "Von der Verwaltung erstellte PDFs können heruntergeladen werden."}</p></div><span className="count-pill">{visibleInvoices.length}</span></div>
+        <div className="panel-heading"><div><h2>{canCreate ? "Erzeugte Abrechnungen" : "Meine Abrechnungen"}</h2><p>{canCreate ? "Gespeicherte PDFs können angezeigt und erneut heruntergeladen werden." : "Von der Verwaltung erstellte PDFs können heruntergeladen werden."}</p></div><span className="count-pill">{visibleInvoices.length}</span></div>
         <div className="invoice-list-controls">
           <label className="field-label">Filter<select value={invoiceFilter} onChange={(event) => setInvoiceFilter(event.target.value)}>
             <option value="all">Alle Mieter und Mietobjekte</option>
@@ -197,6 +217,7 @@ export function InvoiceManagement({ onError, canCreate = true }) {
           {visibleInvoices.map((item) => <div className="management-row" key={item.id}>
             <div><strong>{item.renter_name}</strong><span>Mietobjekt: {rentalObjectNames(item).join(", ") || "nicht hinterlegt"}</span><span>{item.invoice_type === "monthly" ? `${monthNames[item.month - 1]} ${item.year}` : `Jahr ${item.year}`} · {item.period_start || "—"} bis {item.period_end || "—"}</span><span>Erstellt: {dateTime(item.created_at)}</span></div>
             <div className="row-actions">
+              {canCreate && <button type="button" className="icon-button" aria-label="PDF anzeigen" title="PDF anzeigen" disabled={previewingId === item.id} onClick={() => preview(item)}><FileText size={21} /></button>}
               {canCreate && <button type="button" className="icon-button" aria-label="Abrechnung per E-Mail senden" title={item.email_sent_at ? "Bereits per E-Mail gesendet" : "Per E-Mail senden"} disabled={sendingId === item.id} onClick={() => sendEmail(item)}><span className="invoice-mail-action"><Mail size={21} />{item.email_sent_at && <Check size={14} className="invoice-mail-check" />}</span></button>}
               <button type="button" className="icon-button" aria-label="PDF herunterladen" title="Herunterladen" disabled={downloadingId === item.id} onClick={() => download(item)}><Download size={21} /></button>
               {canCreate && <button type="button" className="icon-button danger-button" aria-label="Abrechnung löschen" title="Abrechnung löschen" onClick={() => { setDeletingInvoice(item); setDeleteError(""); }}><Trash2 size={21} /></button>}
@@ -206,6 +227,10 @@ export function InvoiceManagement({ onError, canCreate = true }) {
         </div>}
       </div>
     </div>
+
+    {pdfPreview && <Modal title={`PDF · ${pdfPreview.item.renter_name}`} description="Vorschau der gespeicherten PDF-Abrechnung." onClose={() => setPdfPreview(null)} fullscreen>
+      <iframe className="invoice-pdf-preview" src={pdfPreview.url} title="PDF-Abrechnung" type="application/pdf" />
+    </Modal>}
 
     {canCreate && createOpen && <Modal title="Neue PDF-Abrechnung" description="Kopf- und Fußtext werden mit der jeweiligen Rechnung gespeichert." onClose={() => setCreateOpen(false)} wide>
       <form className="management-form" onSubmit={generate}>

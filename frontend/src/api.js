@@ -42,7 +42,7 @@ export async function api(path, options = {}) {
   return payload;
 }
 
-export async function downloadApiFile(path, options = {}) {
+async function fetchApiFile(path, options = {}) {
   const headers = new Headers(options.headers || {});
   const token = getToken();
   if (token) headers.set("Authorization", `Bearer ${token}`);
@@ -60,6 +60,16 @@ export async function downloadApiFile(path, options = {}) {
   const filename = disposition.match(/filename="([^"]+)"/i)?.[1]
     || disposition.match(/filename=([^;]+)/i)?.[1]
     || "abrechnung.pdf";
+  return { blob, filename };
+}
+
+export async function apiFileUrl(path, options = {}) {
+  const { blob } = await fetchApiFile(path, options);
+  return URL.createObjectURL(blob);
+}
+
+export async function downloadApiFile(path, options = {}) {
+  const { blob, filename } = await fetchApiFile(path, options);
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = url;

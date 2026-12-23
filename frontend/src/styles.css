@@ -360,7 +360,14 @@ td:first-child { align-items: center; color: #35465e; display: flex; gap: 8px; f
 .meter-expired-badge svg { color: #b91c1c; flex: 0 0 auto; }
 .meter-list-panel .row-actions { flex-wrap: wrap; justify-content: flex-end; }
 .management-layout.single-column { grid-template-columns: minmax(0, 1fr); }
+.renter-group + .renter-group { margin-top: 20px; }
+.renter-group-heading { align-items: center; display: flex; gap: 8px; margin-bottom: 8px; }
+.renter-group-heading h3 { font-size: 13px; margin: 0; }
 .modal-card-wide { max-width: 1040px; }
+.modal-backdrop-fullscreen { padding: 0; }
+.modal-card-fullscreen { border-radius: 0; display: flex; flex-direction: column; height: 100vh; max-height: 100vh; max-width: none; overflow: hidden; padding: 20px; }
+.modal-card-fullscreen .modal-heading { flex: 0 0 auto; }
+.invoice-pdf-preview { border: 0; flex: 1; min-height: 0; width: 100%; }
 .modal-card .management-form { border: 0; box-shadow: none; padding: 0; }
 .barcode-scanner-content { display: flex; flex-direction: column; gap: 12px; }
 .barcode-scanner-video { background: #17243b; border-radius: 8px; display: block; max-height: 55vh; width: 100%; }

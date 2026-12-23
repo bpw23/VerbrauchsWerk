@@ -1418,23 +1418,67 @@ def create_manual_reading(
     return _reading_result(item, point, reading)
 
 
+def _latest_readings_by_point(db: Session, point_ids: list[int]) -> dict[int, Reading]:
+    if not point_ids:
+        return {}
+    ranked_readings = (
+        select(
+            Reading.id.label("id"),
+            func.row_number().over(
+                partition_by=Reading.point_id,
+                order_by=(Reading.timestamp.desc(), Reading.id.desc()),
+            ).label("position"),
+        )
+        .where(Reading.point_id.in_(point_ids))
+        .subquery()
+    )
+    readings = db.scalars(
+        select(Reading)
+        .join(ranked_readings, ranked_readings.c.id == Reading.id)
+        .where(ranked_readings.c.position == 1)
+    ).all()
+    return {reading.point_id: reading for reading in readings}
+
+
+def _tenant_meter_query(user: User):
+    query = (
+        select(Device)
+        .join(Site, Device.site_id == Site.id)
+        .join(RentalObject, Site.rental_object_id == RentalObject.id)
+        .options(
+            joinedload(Device.site).joinedload(Site.rental_object),
+            joinedload(Device.points),
+        )
+        .where(
+            Device.reading_mode == "manual",
+            Device.tenant_reading_enabled.is_(True),
+            Device.enabled.is_(True),
+            Device.decommissioned_at.is_(None),
+        )
+    )
+    if user.renter_id is None:
+        return query.where(false())
+    return query.where(RentalObject.renter_id == user.renter_id)
+
+
 def _tenant_meter_payload(item: Device, latest_readings: dict[int, Reading] | None = None) -> dict:
     rental_object = item.site.rental_object
-    latest_readings = latest_readings or {}
     points = []
     for point in sorted(item.points, key=lambda point: point.name):
         if not point.enabled:
             continue
-        reading = latest_readings.get(point.id)
-        points.append({
+        point_payload = {
             "id": point.id,
             "name": point.name,
             "unit": point.unit,
-            "last_reading": {
+        }
+        if latest_readings is not None:
+            reading = latest_readings.get(point.id)
+            point_payload["last_reading"] = {
                 "timestamp": _utc(reading.timestamp).isoformat(),
                 "value": reading.value,
-            } if reading else None,
-        })
+            } if reading else None
+        points.append(point_payload)
     return {
         "id": item.id,
         "name": item.name,
@@ -1453,47 +1497,23 @@ def list_tenant_reading_meters(
 ):
     if user.renter_id is None:
         return []
-    query = (
-        select(Device)
-        .join(Site, Device.site_id == Site.id)
-        .join(RentalObject, Site.rental_object_id == RentalObject.id)
-        .options(
-            joinedload(Device.site).joinedload(Site.rental_object),
-            joinedload(Device.points),
-        )
-        .where(
-            Device.reading_mode == "manual",
-            Device.tenant_reading_enabled.is_(True),
-            Device.enabled.is_(True),
-            Device.decommissioned_at.is_(None),
-            RentalObject.renter_id == user.renter_id,
-        )
-    )
-    items = db.scalars(query.order_by(Device.name)).unique().all()
-    point_ids = [point.id for item in items for point in item.points if point.enabled]
-    latest_readings = {}
-    if point_ids:
-        ranked_readings = (
-            select(
-                Reading.id.label("id"),
-                func.row_number().over(
-                    partition_by=Reading.point_id,
-                    order_by=(Reading.timestamp.desc(), Reading.id.desc()),
-                ).label("position"),
-            )
-            .where(Reading.point_id.in_(point_ids))
-            .subquery()
-        )
-        readings = db.scalars(
-            select(Reading)
-            .join(ranked_readings, ranked_readings.c.id == Reading.id)
-            .where(ranked_readings.c.position == 1)
-        ).all()
-        latest_readings = {reading.point_id: reading for reading in readings}
-    return [
-        _tenant_meter_payload(item, latest_readings)
-        for item in items
-    ]
+    items = db.scalars(_tenant_meter_query(user).order_by(Device.name)).unique().all()
+    return [_tenant_meter_payload(item) for item in items]
+
+
+@app.get("/api/tenant/meters/{meter_id}")
+def get_tenant_reading_meter(
+    meter_id: int,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    item = db.scalars(
+        _tenant_meter_query(user).where(Device.id == meter_id)
+    ).unique().first()
+    if item is None:
+        raise HTTPException(status_code=404, detail="Zähler nicht gefunden")
+    point_ids = [point.id for point in item.points if point.enabled]
+    return _tenant_meter_payload(item, _latest_readings_by_point(db, point_ids))
 
 
 @app.post("/api/tenant/meters/{meter_id}/readings", status_code=201)
