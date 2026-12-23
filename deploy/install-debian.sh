@@ -46,11 +46,16 @@ if [[ "$NODE_MAJOR" -lt 18 ]]; then
   exit 1
 fi
 
+if ! getent group verbrauchswerk >/dev/null; then
+  groupadd --system verbrauchswerk
+fi
 if ! id verbrauchswerk >/dev/null 2>&1; then
-  useradd --system --home-dir "$APP_DIR" --shell /usr/sbin/nologin verbrauchswerk
+  useradd --system --gid verbrauchswerk --home-dir "$APP_DIR" --shell /usr/sbin/nologin verbrauchswerk
+elif [[ "$(id -gn verbrauchswerk)" != "verbrauchswerk" ]]; then
+  usermod -g verbrauchswerk verbrauchswerk
 fi
 install -d -o verbrauchswerk -g verbrauchswerk /var/lib/mieterstrom
-install -d -m 0750 /etc/mieterstrom
+install -d -m 0750 -o root -g verbrauchswerk /etc/mieterstrom
 install -d "$APP_DIR" "$WEB_DIR"
 
 cp -a "$SCRIPT_DIR/backend" "$APP_DIR/"

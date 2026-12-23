@@ -1,15 +1,17 @@
 import os
 from datetime import date, datetime, timezone
+from unittest.mock import patch
 
 import pytest
 from fastapi import HTTPException
+from reportlab.platypus import Table
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
 os.environ.setdefault("SECRET_KEY", "test-secret-key-with-at-least-32-characters")
 
 from app.database import Base
-from app.invoicing import build_invoice_pdf
+from app.invoicing import _yearly_meter_totals, build_invoice_pdf
 from app.main import (
     _invoice_rows,
     create_invoice_pdf,
@@ -281,3 +283,79 @@ def test_invoice_rows_show_yearly_reading_in_december(db):
     assert rows[0]["month"] == 12
     assert rows[0]["value"] == 60
     assert rows[0]["complete"] is False
+
+
+def test_yearly_meter_totals_are_separate_and_do_not_mix_units():
+    rows = [
+        {
+            "device_id": 1, "device": "Zähler 1", "meter_number": "1",
+            "point": "Wirkenergie", "unit": "kWh", "value": 10,
+        },
+        {
+            "device_id": 1, "device": "Zähler 1", "meter_number": "1",
+            "point": "Wirkenergie", "unit": "kWh", "value": 20,
+        },
+        {
+            "device_id": 1, "device": "Zähler 1", "meter_number": "1",
+            "point": "Wirkenergie", "unit": "kWh", "value": None,
+        },
+        {
+            "device_id": 2, "device": "Zähler 2", "meter_number": "2",
+            "point": "Wirkenergie", "unit": "kWh", "value": 7,
+        },
+        {
+            "device_id": 1, "device": "Zähler 1", "meter_number": "1",
+            "point": "Blindenergie", "unit": "kvarh", "value": 4,
+        },
+    ]
+
+    totals = _yearly_meter_totals(rows)
+
+    assert {
+        (item["device"], item["point"], item["unit"]): item["value"]
+        for item in totals
+    } == {
+        ("Zähler 1", "Blindenergie", "kvarh"): 4,
+        ("Zähler 1", "Wirkenergie", "kWh"): 30,
+        ("Zähler 2", "Wirkenergie", "kWh"): 7,
+    }
+
+
+def test_yearly_pdf_renders_separate_meter_total_table():
+    rows = [
+        {
+            "rental_object": "Wohnung 1", "device_id": 1, "device": "Zähler 1",
+            "meter_number": "1", "point": "Wirkenergie", "unit": "kWh",
+            "month": 1, "value": 10,
+        },
+        {
+            "rental_object": "Wohnung 1", "device_id": 1, "device": "Zähler 1",
+            "meter_number": "1", "point": "Wirkenergie", "unit": "kWh",
+            "month": 2, "value": 20,
+        },
+        {
+            "rental_object": "Wohnung 1", "device_id": 2, "device": "Zähler 2",
+            "meter_number": "2", "point": "Wirkenergie", "unit": "kWh",
+            "month": 1, "value": 7,
+        },
+    ]
+
+    with patch("app.invoicing.Table", wraps=Table) as table_mock:
+        pdf = build_invoice_pdf({
+            "title": "Jahresabrechnung",
+            "invoice_type": "yearly",
+            "renter": {},
+            "settings": {},
+            "rental_objects": ["Wohnung 1"],
+            "rows": rows,
+        })
+
+    assert pdf.startswith(b"%PDF")
+    summary_tables = [
+        call.args[0]
+        for call in table_mock.call_args_list
+        if call.args and call.args[0]
+        and call.args[0][0] == ["Zähler / Nr.", "Messpunkt", "Jahressumme", "Einheit"]
+    ]
+    assert len(summary_tables) == 1
+    assert [row[2] for row in summary_tables[0][1:]] == ["30", "7"]

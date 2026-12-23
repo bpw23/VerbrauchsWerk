@@ -51,6 +51,34 @@ def _status_text(row: dict) -> str:
     return "unvollständig"
 
 
+def _yearly_meter_totals(rows: list[dict]) -> list[dict]:
+    totals = {}
+    for row in rows:
+        unit = str(row.get("unit") or "")
+        key = (
+            row.get("device_id"),
+            str(row.get("device") or ""),
+            str(row.get("meter_number") or ""),
+            str(row.get("point") or ""),
+            unit.strip().casefold(),
+        )
+        total = totals.setdefault(key, {
+            "device_id": row.get("device_id"),
+            "device": str(row.get("device") or ""),
+            "meter_number": str(row.get("meter_number") or ""),
+            "point": str(row.get("point") or ""),
+            "unit": unit,
+            "value": None,
+        })
+        value = row.get("value")
+        if isinstance(value, (int, float)) and not isinstance(value, bool):
+            total["value"] = value if total["value"] is None else total["value"] + value
+    return sorted(
+        totals.values(),
+        key=lambda item: (item["device"], item["point"], item["unit"]),
+    )
+
+
 def build_invoice_pdf(data: dict) -> bytes:
     yearly = data["invoice_type"] == "yearly"
     pagesize = A4
@@ -189,6 +217,26 @@ def build_invoice_pdf(data: dict) -> bytes:
         ]
         table.setStyle(TableStyle(table_style))
         story.append(table)
+        if yearly and object_rows:
+            yearly_totals = _yearly_meter_totals(object_rows)
+            if yearly_totals:
+                story.append(Spacer(1, 3 * mm))
+                story.append(Paragraph("<b>Jahressummen je Zähler</b>", object_style))
+                summary_data = [["Zähler / Nr.", "Messpunkt", "Jahressumme", "Einheit"]]
+                for total in yearly_totals:
+                    summary_data.append([
+                        Paragraph(_text(f"{total['device']} / {total['meter_number']}"), cell_style),
+                        Paragraph(_text(total["point"]), cell_style),
+                        _value_text(total["value"]),
+                        total["unit"],
+                    ])
+                summary_table = Table(
+                    summary_data,
+                    colWidths=[60 * mm, 65 * mm, 30 * mm, 25 * mm],
+                    repeatRows=1,
+                )
+                summary_table.setStyle(TableStyle(table_style))
+                story.append(summary_table)
         story.append(Spacer(1, 5 * mm))
 
     def draw_footer(canvas, doc):

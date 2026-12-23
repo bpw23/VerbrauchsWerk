@@ -422,7 +422,7 @@ td:first-child { align-items: center; color: #35465e; display: flex; gap: 8px; f
 .meter-documentation-field input { flex: 1; margin-top: 0; min-width: 0; }
 .meter-list-identity { min-width: 0; }
 .meter-list-title strong { color: #35465e; display: block; font-size: 14px; }
-.meter-list-number { color: #000; display: block; font-family: "Courier New", Courier, monospace; font-size: 13px; font-weight: 700; letter-spacing: .5px; margin-top: 4px; white-space: nowrap; }
+.management-row .meter-list-number { color: #000; display: block; font-family: "Courier New", Courier, monospace; font-size: 13px; font-weight: 700; letter-spacing: .5px; margin-top: 4px; white-space: nowrap; }
 .meter-list-meta { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
 .meter-list-meta span, .meter-list-dates > span { color: #8995a6; display: block; font-size: 11px; line-height: 1.45; }
 .meter-list-dates { background: #f7f9fb; border: 1px solid #e7ecf2; border-radius: 7px; display: flex; flex-direction: column; gap: 3px; padding: 7px 9px; }
