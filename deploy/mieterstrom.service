@@ -4,20 +4,22 @@ After=network.target
 
 [Service]
 Type=simple
-User=mieterstrom
-Group=mieterstrom
+User=verbrauchswerk
+Group=verbrauchswerk
 WorkingDirectory=/opt/mieterstrom/backend
 EnvironmentFile=/etc/mieterstrom/mieterstrom.env
 Environment=PYTHONUNBUFFERED=1
 ExecStart=/opt/mieterstrom/venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000
 Restart=on-failure
 RestartSec=5
+# Keep the privileged update helper alive while this service restarts.
+KillMode=process
 UMask=0027
-NoNewPrivileges=true
+NoNewPrivileges=false
 PrivateTmp=true
 ProtectHome=true
 ProtectSystem=strict
-ReadWritePaths=/var/lib/mieterstrom
+ReadWritePaths=/var/lib/mieterstrom /opt/mieterstrom /opt/mieterstrom-source /var/www/mieterstrom
 
 [Install]
 WantedBy=multi-user.target

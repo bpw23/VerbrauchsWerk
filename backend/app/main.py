@@ -27,6 +27,7 @@ from .models import (
     Reading, RentalObject, Renter, Site, Tenant, User, utc_now,
 )
 from .modbus import poll_device, read_device_values
+from .updater import UpdateJobManager
 from .invoicing import APP_VERSION, MONTH_NAMES, build_invoice_pdf
 from .schemas import (
     AdminSetupInput,
@@ -47,6 +48,7 @@ from .schemas import (
     RenterCreateInput,
     RenterUpdateInput,
     SiteInput,
+    SoftwareUpdateRunInput,
     UserCreateInput,
     UserUpdateInput,
 )
@@ -629,6 +631,7 @@ async def lifespan(_app: FastAPI):
 
 
 app = FastAPI(title="VerbrauchsWerk API", version=APP_VERSION, lifespan=lifespan)
+update_jobs = UpdateJobManager()
 app.add_middleware(
     CORSMiddleware,
     allow_origins=os.getenv("CORS_ORIGINS", "http://localhost:5173").split(","),
@@ -2120,12 +2123,13 @@ def _software_update(db: Session, force: bool = False) -> dict:
     current_version = APP_VERSION.lstrip("v")
     project_url = "https://github.com/bpw23/mieterstrom"
 
-    def version_result(latest_version: str, url: str) -> dict:
+    def version_result(latest_version: str, url: str, release_notes: str = "") -> dict:
         return {
             "available": bool(latest_version and latest_version != current_version),
             "current_version": current_version,
             "latest_version": latest_version or None,
             "url": url,
+            "release_notes": release_notes,
         }
 
     try:
@@ -2136,6 +2140,7 @@ def _software_update(db: Session, force: bool = False) -> dict:
             result = version_result(
                 latest_version,
                 (release or {}).get("html_url") or f"{project_url}/releases",
+                str((release or {}).get("body") or ""),
             )
         else:
             tags = _github_json("/tags?per_page=1")
@@ -2177,6 +2182,32 @@ def get_software_update(
     db: Session = Depends(get_db),
 ):
     return _software_update(db, force)
+
+
+@app.post("/api/settings/update/run")
+def run_software_update(
+    data: SoftwareUpdateRunInput,
+    _admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    update = _software_update(db)
+    if not update.get("available"):
+        raise HTTPException(status_code=400, detail="Es ist kein Softwareupdate verfügbar.")
+    try:
+        return update_jobs.start()
+    except RuntimeError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.get("/api/settings/update/jobs/{job_id}")
+def get_software_update_job(
+    job_id: str,
+    _admin: User = Depends(require_admin),
+):
+    job = update_jobs.status(job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail="Update-Job nicht gefunden")
+    return job
 
 
 def _database_statistics(db: Session) -> dict:

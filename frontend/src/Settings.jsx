@@ -44,6 +44,12 @@ export function SettingsManagement({ onError, onReset }) {
   const [busy, setBusy] = useState(false);
   const [downloadBusy, setDownloadBusy] = useState(false);
   const [updateBusy, setUpdateBusy] = useState(false);
+  const [updateConfirmOpen, setUpdateConfirmOpen] = useState(false);
+  const [updateConfirmed, setUpdateConfirmed] = useState(false);
+  const [releaseNotesRead, setReleaseNotesRead] = useState(false);
+  const [updateJob, setUpdateJob] = useState(null);
+  const [updateModalOpen, setUpdateModalOpen] = useState(false);
+  const [updateError, setUpdateError] = useState("");
   const [emailTestBusy, setEmailTestBusy] = useState(false);
   const [notice, setNotice] = useState("");
   const [noticeKind, setNoticeKind] = useState("error");
@@ -70,6 +76,22 @@ export function SettingsManagement({ onError, onReset }) {
   }, [onError]);
 
   useEffect(() => { load(); }, [load]);
+
+  useEffect(() => {
+    if (!updateJob?.id || updateJob.status !== "running") return;
+    const interval = window.setInterval(() => {
+      api(`/settings/update/jobs/${updateJob.id}`).then((result) => {
+        setUpdateJob(result);
+        if (result.status !== "running") {
+          api("/settings/update?force=true").then(setUpdateInfo).catch(() => {});
+        }
+      }).catch(() => {
+        setUpdateError("Die Statusabfrage wurde unterbrochen. Der Backend-Neustart kann einige Minuten dauern; laden Sie die Seite danach neu.");
+        setUpdateJob((current) => current ? { ...current, status: "restarting" } : current);
+      });
+    }, 1000);
+    return () => window.clearInterval(interval);
+  }, [updateJob?.id, updateJob?.status]);
 
   function update(field, value) {
     setSettings((current) => ({ ...current, [field]: value }));
@@ -134,6 +156,29 @@ export function SettingsManagement({ onError, onReset }) {
       setUpdateInfo({ error: reason.message });
     } finally {
       setUpdateBusy(false);
+    }
+  }
+
+  function openUpdateConfirmation() {
+    setUpdateConfirmed(false);
+    setReleaseNotesRead(false);
+    setUpdateConfirmOpen(true);
+  }
+
+  async function startUpdate() {
+    if (!updateConfirmed || !releaseNotesRead) return;
+    setUpdateConfirmOpen(false);
+    setUpdateModalOpen(true);
+    setUpdateJob(null);
+    setUpdateError("");
+    try {
+      const job = await api("/settings/update/run", {
+        method: "POST",
+        body: JSON.stringify({ confirm_update: true, confirm_release_notes: true }),
+      });
+      setUpdateJob(job);
+    } catch (reason) {
+      setUpdateError(reason.message);
     }
   }
 
@@ -263,7 +308,7 @@ export function SettingsManagement({ onError, onReset }) {
       {updateInfo?.error
         ? <div className="update-status update-status-error"><Info size={22} /><div><strong>Prüfung fehlgeschlagen</strong><p>{updateInfo.error}</p></div></div>
         : updateInfo?.available
-          ? <div className="update-status update-status-available"><Download size={22} /><div><strong>Update verfügbar</strong><p>Version {updateInfo.latest_version} kann über das Deploy-Verzeichnis installiert werden.</p></div><a className="button button-secondary" href={updateInfo.url} target="_blank" rel="noreferrer">Release<ExternalLink size={16} /></a></div>
+          ? <div className="update-status update-status-available"><Download size={22} /><div><strong>Update verfügbar</strong><p>Version {updateInfo.latest_version} kann mit vorheriger Sicherung installiert werden.</p></div><div className="update-status-actions"><a className="button button-secondary" href={updateInfo.url} target="_blank" rel="noreferrer">Release Notes<ExternalLink size={16} /></a><button type="button" className="button button-primary" disabled={updateBusy} onClick={() => ["running", "restarting"].includes(updateJob?.status) ? setUpdateModalOpen(true) : openUpdateConfirmation()}><RefreshCw size={18} className={["running", "restarting"].includes(updateJob?.status) ? "animate-spin" : ""} />{["running", "restarting"].includes(updateJob?.status) ? "Update läuft…" : "Update installieren"}</button></div></div>
           : <div className="update-status update-status-current"><CheckCircle2 size={22} /><div><strong>{updateInfo ? "Sie verwenden die neueste Version." : "Update-Status wird geladen…"}</strong><p>{updateInfo ? "Es ist keine neue Version auf GitHub verfügbar." : "Die Versionen werden von GitHub abgerufen."}</p></div></div>}
     </section>
     <section className="panel danger-zone">
@@ -272,5 +317,23 @@ export function SettingsManagement({ onError, onReset }) {
       <p className="field-help">Alle Daten werden gelöscht. Nach dem Reset muss ein neuer Administrator angelegt werden, bevor die Anwendung wieder nutzbar ist.</p>
       <div className="form-actions"><button type="button" className="button button-danger" disabled={resetBusy} onClick={resetDatabase}><Trash2 size={21} />{resetBusy ? "Datenbank wird gelöscht…" : "Datenbank löschen"}</button></div>
     </section>
+    {updateConfirmOpen && <Modal title="Softwareupdate durchführen?" onClose={() => setUpdateConfirmOpen(false)} wide>
+      <p>Version {updateInfo?.latest_version} wird installiert. Vor dem Update werden Anwendung und Datenbank gesichert.</p>
+      <div className="notice notice-error update-risk-note">Bei größeren Versionssprüngen kann die Anwendung anschließend nicht mehr korrekt laufen. Prüfen Sie deshalb die Release Notes und erstellen Sie eine eigene Sicherungskopie.</div>
+      <div className="release-notes-preview"><strong>Release Notes</strong><pre>{updateInfo?.release_notes || "Für dieses Release sind keine Release Notes hinterlegt."}</pre></div>
+      <a href={updateInfo?.url} target="_blank" rel="noreferrer">Release Notes auf GitHub öffnen<ExternalLink size={15} /></a>
+      <label className="checkbox-field update-confirm-check"><input type="checkbox" checked={updateConfirmed} onChange={(event) => setUpdateConfirmed(event.target.checked)} /> Ich bin sicher, dass ich das Update durchführen möchte.</label>
+      <label className="checkbox-field update-confirm-check"><input type="checkbox" checked={releaseNotesRead} onChange={(event) => setReleaseNotesRead(event.target.checked)} /> Ich habe die Release Notes gelesen und akzeptiere das Risiko.</label>
+      <div className="form-actions"><button type="button" className="button button-secondary" onClick={() => setUpdateConfirmOpen(false)}>Abbrechen</button><button type="button" className="button button-primary" disabled={!updateConfirmed || !releaseNotesRead} onClick={startUpdate}><RefreshCw size={19} />Update mit Sicherung starten</button></div>
+    </Modal>}
+    {updateModalOpen && <Modal title="Softwareupdate" onClose={() => setUpdateModalOpen(false)} wide>
+      <p className="update-job-status">{!updateJob ? "Update-Prozess wird gestartet…" : updateJob.status === "running" ? "Update läuft. Bitte warten…" : updateJob.status === "restarting" ? "Backend-Neustart läuft. Die letzten Schritte bleiben sichtbar." : updateJob.status === "completed" ? "Update abgeschlossen. Der Neustart kann einige Minuten dauern." : "Update fehlgeschlagen."}</p>
+      <Notice text={updateError} kind="error" />
+      {updateJob && <>
+        <div className="update-step-list">{(updateJob.steps || []).map((step, index) => <div className="update-step" key={`${index}-${step}`}><span className="update-step-number">{index + 1}</span><span>{step}</span></div>)}</div>
+        <Notice text={updateJob.error} kind="error" />
+      </>}
+      <div className="form-actions"><button type="button" className="button button-secondary" onClick={() => setUpdateModalOpen(false)}>Schließen</button></div>
+    </Modal>}
   </>;
 }

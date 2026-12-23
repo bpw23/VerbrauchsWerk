@@ -28,6 +28,16 @@ box_err() {
   box "$@" >&2
 }
 
+PACKAGE_MODE=""
+if [[ "${1:-}" == "--app-only" || "${1:-}" == "--full" ]]; then
+  PACKAGE_MODE="${1#--}"
+  shift
+fi
+if [[ $# -ne 0 ]]; then
+  box_err "Usage: $0 [--app-only|--full]"
+  exit 2
+fi
+
 if [[ "${EUID}" -ne 0 ]]; then
   box_err "Please run with sudo or as root."
   exit 1
@@ -44,6 +54,40 @@ if [[ ! -d "$APP_DIR/backend" || ! -d "$APP_DIR/frontend" || ! -f "$DB_PATH" ]];
   box_err "No complete existing installation with database found. This script is for updates, not for new installations."
   exit 1
 fi
+
+BACKUP_DIR="/var/lib/mieterstrom/backups"
+BACKUP_TIMESTAMP="$(date +%Y%m%d-%H%M%S)"
+APP_BACKUP="$BACKUP_DIR/application-$BACKUP_TIMESTAMP.tar.gz"
+DB_BACKUP="$BACKUP_DIR/database-$BACKUP_TIMESTAMP.db"
+install -d -m 0750 "$BACKUP_DIR"
+
+box "Creating application backup ..."
+APP_BACKUP_PATHS=(backend frontend config deploy)
+if [[ -f "$APP_DIR/version.txt" ]]; then
+  APP_BACKUP_PATHS+=(version.txt)
+fi
+tar --exclude='frontend/node_modules' --exclude='frontend/dist' -czf "$APP_BACKUP" -C "$APP_DIR" "${APP_BACKUP_PATHS[@]}"
+
+box "Creating database backup ..."
+if ! python3 - "$DB_PATH" "$DB_BACKUP" <<'PY'
+import sqlite3
+import sys
+
+source = sqlite3.connect(sys.argv[1], timeout=30)
+target = sqlite3.connect(sys.argv[2], timeout=30)
+try:
+    source.backup(target)
+    target.commit()
+finally:
+    target.close()
+    source.close()
+PY
+then
+  rm -f "$DB_BACKUP"
+  box_err "Database backup failed. Update aborted."
+  exit 1
+fi
+box "Backups created: $APP_BACKUP and $DB_BACKUP"
 
 if git -C "$SCRIPT_DIR/.." rev-parse --is-inside-work-tree >/dev/null 2>&1; then
   REPO_DIR="$(git -C "$SCRIPT_DIR/.." rev-parse --show-toplevel)"
@@ -64,12 +108,14 @@ box "Fetching source code from $REPO_DIR ..."
 # Fetch only; never merge into a productive checkout with local changes.
 git -C "$REPO_DIR" fetch origin main
 
-box "Update all side packages (Python and npm dependencies)? [y/N]"
-read -r UPDATE_PACKAGES
-if [[ "$UPDATE_PACKAGES" =~ ^[yYjJ]$ ]]; then
-  PACKAGE_MODE="full"
-else
-  PACKAGE_MODE="app-only"
+if [[ -z "$PACKAGE_MODE" ]]; then
+  box "Update all side packages (Python and npm dependencies)? [y/N]"
+  read -r UPDATE_PACKAGES
+  if [[ "$UPDATE_PACKAGES" =~ ^[yYjJ]$ ]]; then
+    PACKAGE_MODE="full"
+  else
+    PACKAGE_MODE="app-only"
+  fi
 fi
 
 if [[ "$PACKAGE_MODE" == "full" ]]; then

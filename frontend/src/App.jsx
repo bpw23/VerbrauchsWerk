@@ -15,6 +15,7 @@ import { SettingsManagement } from "./Settings.jsx";
 import { UserProfile } from "./UserProfile.jsx";
 import { LoggingManagement } from "./Logging.jsx";
 import { TenantReadingManagement } from "./TenantReadings.jsx";
+import { useGlobalTooltips } from "./GlobalTooltips.jsx";
 
 const colors = ["#187347", "#e7a14b", "#6687d8", "#c66d82", "#8d72bd", "#54a5a2"];
 const monthNames = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"];
@@ -133,6 +134,7 @@ function App() {
   const [error, setError] = useState("");
   const [resetNotice, setResetNotice] = useState("");
   const [unreadDataSourceErrors, setUnreadDataSourceErrors] = useState(0);
+  useGlobalTooltips();
 
   useEffect(() => {
     if (!getToken()) return;

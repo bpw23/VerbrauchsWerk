@@ -319,6 +319,13 @@ class DatabaseResetInput(BaseModel):
     confirm_backup: Literal[True]
 
 
+class SoftwareUpdateRunInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    confirm_update: Literal[True]
+    confirm_release_notes: Literal[True]
+
+
 class UserFields(BaseModel):
     model_config = ConfigDict(extra="forbid")
 

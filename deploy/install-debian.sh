@@ -39,17 +39,17 @@ WEB_DIR="/var/www/mieterstrom"
 
 apt-get update
 DEBIAN_FRONTEND=noninteractive apt-get install -y \
-  ca-certificates nginx nodejs npm openssl python3 python3-pip python3-venv
+  ca-certificates nginx nodejs npm openssl python3 python3-pip python3-venv sudo
 NODE_MAJOR="$(node --version | sed 's/^v//' | cut -d. -f1)"
 if [[ "$NODE_MAJOR" -lt 18 ]]; then
   box_err "Node.js 18 or newer is required (installed: $(node --version)). Please use Debian 12+."
   exit 1
 fi
 
-if ! id mieterstrom >/dev/null 2>&1; then
-  useradd --system --home-dir "$APP_DIR" --shell /usr/sbin/nologin mieterstrom
+if ! id verbrauchswerk >/dev/null 2>&1; then
+  useradd --system --home-dir "$APP_DIR" --shell /usr/sbin/nologin verbrauchswerk
 fi
-install -d -o mieterstrom -g mieterstrom /var/lib/mieterstrom
+install -d -o verbrauchswerk -g verbrauchswerk /var/lib/mieterstrom
 install -d -m 0750 /etc/mieterstrom
 install -d "$APP_DIR" "$WEB_DIR"
 
@@ -73,7 +73,7 @@ if [[ ! -f /etc/mieterstrom/mieterstrom.env ]]; then
   printf 'SECRET_KEY=%s\nDATABASE_URL=sqlite:////var/lib/mieterstrom/mieterstrom.db\nTOKEN_EXPIRE_MINUTES=720\n' \
     "$SECRET_KEY" > /etc/mieterstrom/mieterstrom.env
   chmod 0640 /etc/mieterstrom/mieterstrom.env
-  chown root:mieterstrom /etc/mieterstrom/mieterstrom.env
+  chown root:verbrauchswerk /etc/mieterstrom/mieterstrom.env
 fi
 
 pushd "$APP_DIR/frontend" >/dev/null
@@ -85,6 +85,8 @@ cp -a "$APP_DIR/frontend/dist/." "$WEB_DIR/"
 chown -R root:root "$WEB_DIR"
 
 install -m 0644 "$SCRIPT_DIR/deploy/mieterstrom.service" /etc/systemd/system/mieterstrom.service
+install -m 0440 "$SCRIPT_DIR/deploy/mieterstrom-update.sudoers" /etc/sudoers.d/mieterstrom-update
+visudo -cf /etc/sudoers.d/mieterstrom-update
 install -m 0644 "$SCRIPT_DIR/deploy/mieterstrom.nginx" /etc/nginx/sites-available/mieterstrom
 ln -sfn /etc/nginx/sites-available/mieterstrom /etc/nginx/sites-enabled/mieterstrom
 rm -f /etc/nginx/sites-enabled/default
@@ -107,7 +109,7 @@ set -a
 source /etc/mieterstrom/mieterstrom.env
 set +a
 cd "$APP_DIR/backend"
-runuser -u mieterstrom -- env \
+runuser -u verbrauchswerk -- env \
   DATABASE_URL="$DATABASE_URL" SECRET_KEY="$SECRET_KEY" \
   ADMIN_USERNAME="$ADMIN_USERNAME" ADMIN_PASSWORD="$ADMIN_PASSWORD" \
   "$APP_DIR/venv/bin/python" -m app.cli create-admin
