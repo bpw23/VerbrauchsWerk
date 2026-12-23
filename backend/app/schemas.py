@@ -324,6 +324,8 @@ class SoftwareUpdateRunInput(BaseModel):
 
     confirm_update: Literal[True]
     confirm_release_notes: Literal[True]
+    create_backups: bool = True
+    update_packages: bool = False
 
 
 class UserFields(BaseModel):

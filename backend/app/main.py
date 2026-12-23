@@ -2206,7 +2206,10 @@ def run_software_update(
     if not update.get("available"):
         raise HTTPException(status_code=400, detail="Es ist kein Softwareupdate verfügbar.")
     try:
-        return update_jobs.start()
+        return update_jobs.start(
+            create_backups=data.create_backups,
+            update_packages=data.update_packages,
+        )
     except RuntimeError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 

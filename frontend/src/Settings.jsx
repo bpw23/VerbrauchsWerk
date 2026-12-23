@@ -59,6 +59,8 @@ export function SettingsManagement({ onError, onReset }) {
   const [updateConfirmOpen, setUpdateConfirmOpen] = useState(false);
   const [updateConfirmed, setUpdateConfirmed] = useState(false);
   const [releaseNotesRead, setReleaseNotesRead] = useState(false);
+  const [updateCreateBackups, setUpdateCreateBackups] = useState(true);
+  const [updatePackages, setUpdatePackages] = useState(false);
   const [updateJob, setUpdateJob] = useState(null);
   const [updateModalOpen, setUpdateModalOpen] = useState(false);
   const [updateError, setUpdateError] = useState("");
@@ -231,6 +233,8 @@ export function SettingsManagement({ onError, onReset }) {
   function openUpdateConfirmation() {
     setUpdateConfirmed(false);
     setReleaseNotesRead(false);
+    setUpdateCreateBackups(true);
+    setUpdatePackages(false);
     setUpdateConfirmOpen(true);
   }
 
@@ -243,7 +247,12 @@ export function SettingsManagement({ onError, onReset }) {
     try {
       const job = await api("/settings/update/run", {
         method: "POST",
-        body: JSON.stringify({ confirm_update: true, confirm_release_notes: true }),
+        body: JSON.stringify({
+          confirm_update: true,
+          confirm_release_notes: true,
+          create_backups: updateCreateBackups,
+          update_packages: updatePackages,
+        }),
       });
       setUpdateJob(job);
     } catch (reason) {
@@ -281,16 +290,15 @@ export function SettingsManagement({ onError, onReset }) {
   const selectedTextBlock = textBlocks[selectedTextBlockIndex];
   const showFormSection = ["invoices", "mail", "signature"].includes(activeSection);
 
-  return <>
+  return <div className="settings-page">
     <PageHeading eyebrow="VERWALTUNG" title="Einstellungen"
-      description="Zentrale Angaben für die VerbrauchsWerk-Verwaltung." />
-    <div className="settings-section-nav">
-      <label className="field-label">Einstellungsbereich
-        <select value={activeSection} onChange={(event) => setActiveSection(event.target.value)}>
+      description="Zentrale Angaben für die VerbrauchsWerk-Verwaltung.">
+      <div className="settings-section-picker">
+        <select aria-label="Einstellungsbereich" value={activeSection} onChange={(event) => setActiveSection(event.target.value)}>
           {settingsSections.map((section) => <option value={section.id} key={section.id}>{section.label}</option>)}
         </select>
-      </label>
-    </div>
+      </div>
+    </PageHeading>
     {updateInfo?.available && <div className="notice notice-success update-notice">
       Softwareupdate verfügbar: Version {updateInfo.latest_version} (aktuell {updateInfo.current_version}). <a href={updateInfo.url} target="_blank" rel="noreferrer">Release öffnen</a>
     </div>}
@@ -299,7 +307,7 @@ export function SettingsManagement({ onError, onReset }) {
         {activeSection === "invoices" && <section className="panel invoice-settings-card">
           <div className="panel-heading"><div><h2>Abrechnungen</h2>
             <p>Absenderadresse, automatisches Erstellen und Textbausteine.</p></div><Settings2 size={23} /></div>
-          <div className="panel-heading settings-subheading"><div><h3>Absenderadresse</h3></div></div>
+          <div className="settings-group-heading"><div><h3>Absenderadresse</h3></div></div>
           <div className="form-grid">
             <label className="field-label">Name<input required maxLength={160} value={settings.issuer_name} onChange={(event) => update("issuer_name", event.target.value)} /></label>
             <label className="field-label">Straße<input maxLength={255} value={settings.issuer_street} onChange={(event) => update("issuer_street", event.target.value)} /></label>
@@ -308,25 +316,25 @@ export function SettingsManagement({ onError, onReset }) {
             <label className="field-label">E-Mail<input type="email" maxLength={255} value={settings.issuer_email} onChange={(event) => update("issuer_email", event.target.value)} /></label>
             <label className="field-label">Telefon<input maxLength={80} value={settings.issuer_phone} onChange={(event) => update("issuer_phone", event.target.value)} /></label>
           </div>
-          <div className="panel-heading settings-subheading"><div><h3>Automatische Erstellung</h3>
+          <div className="settings-group-heading"><div><h3>Automatische Erstellung</h3>
             <p>Monatliche und jährliche Abrechnungen für alle Mieter.</p></div></div>
-          <div className="form-grid">
+          <div className="form-grid settings-checkbox-grid">
             <label className="checkbox-field settings-checkbox"><input type="checkbox" checked={settings.auto_monthly_invoices} onChange={(event) => update("auto_monthly_invoices", event.target.checked)} /> Monatliche Abrechnungen automatisch erstellen</label>
             <label className="checkbox-field settings-checkbox"><input type="checkbox" checked={settings.auto_yearly_invoices} onChange={(event) => update("auto_yearly_invoices", event.target.checked)} /> Jährliche Abrechnungen automatisch erstellen</label>
           </div>
           <p className="field-help">Monatsabrechnungen werden für den vorherigen Monat, Jahresabrechnungen für das vorige Jahr erzeugt.</p>
-          <div className="panel-heading settings-subheading invoice-text-blocks-heading"><div><h3>Textbausteine</h3>
+          <div className="settings-group-heading invoice-text-blocks-heading"><div><h3>Textbausteine</h3>
             <p>Standardtexte für Kopf- und Fußtext im Abrechnungsdialog.</p></div>
             <button type="button" className="button button-secondary" onClick={addTextBlock}><Plus size={18} />Neu anlegen</button>
           </div>
-          <label className="field-label">Textbaustein zum Bearbeiten
+          <label className="field-label settings-text-block-picker">Textbaustein zum Bearbeiten
             <select value={selectedTextBlockIndex < 0 ? "" : selectedTextBlockIndex} disabled={!textBlocks.length} onChange={(event) => setSelectedTextBlockIndex(event.target.value === "" ? -1 : Number(event.target.value))}>
               <option value="">{textBlocks.length ? "Textbaustein auswählen…" : "Keine Textbausteine vorhanden"}</option>
               {textBlocks.map((block, index) => <option value={index} key={index}>{block.name || `Baustein ${index + 1}`}</option>)}
             </select>
           </label>
           {selectedTextBlock && <div className="text-block-editor">
-            <div className="panel-heading settings-subheading"><div><h3>Baustein {selectedTextBlockIndex + 1}</h3></div>
+            <div className="settings-group-heading"><div><h3>Baustein {selectedTextBlockIndex + 1}</h3></div>
               <button type="button" className="icon-button danger-button" aria-label="Ausgewählten Textbaustein löschen" title="Textbaustein löschen" onClick={() => removeTextBlock(selectedTextBlockIndex)}><Trash2 size={19} /></button>
             </div>
             <div className="form-grid">
@@ -344,7 +352,7 @@ export function SettingsManagement({ onError, onReset }) {
         {activeSection === "mail" && <section className="panel mail-settings-card">
           <div className="panel-heading"><div><h2>E-Mail & SMTP</h2>
             <p>Admin-Benachrichtigung und SMTP-Versand.</p></div><Mail size={23} /></div>
-          <div className="form-grid">
+          <div className="form-grid settings-card-fields">
             <label className="field-label">Admin-E-Mail<input type="email" maxLength={255} value={settings.admin_email} onChange={(event) => update("admin_email", event.target.value)} /><span className="field-help">Empfänger der jährlichen Backup-Erinnerung und des E-Mail-Tests.</span></label>
             <label className="field-label">SMTP-Host<input maxLength={255} placeholder="smtp.example.com" value={settings.smtp_host} onChange={(event) => update("smtp_host", event.target.value)} /></label>
             <label className="field-label">SMTP-Port<input required type="number" min={1} max={65535} value={settings.smtp_port} onChange={(event) => update("smtp_port", Number(event.target.value))} /></label>
@@ -368,7 +376,7 @@ export function SettingsManagement({ onError, onReset }) {
         {activeSection === "signature" && <section className="panel email-signature-settings-card">
           <div className="panel-heading"><div><h2>E-Mail-Signatur</h2>
             <p>Grußformel und Name für ausgehende E-Mails.</p></div><Mail size={23} /></div>
-          <div className="form-grid">
+          <div className="form-grid settings-card-fields">
             <label className="field-label">Grußformel<input maxLength={255} value={settings.email_greeting} onChange={(event) => update("email_greeting", event.target.value)} /></label>
             <label className="field-label">Name in E-Mail-Signatur<input maxLength={255} value={settings.email_name} onChange={(event) => update("email_name", event.target.value)} /></label>
           </div>
@@ -419,7 +427,11 @@ export function SettingsManagement({ onError, onReset }) {
       <div className="form-actions"><button type="button" className="button button-danger" disabled={resetBusy} onClick={resetDatabase}><Trash2 size={21} />{resetBusy ? "Datenbank wird gelöscht…" : "Datenbank löschen"}</button></div>
     </section>}
     {updateConfirmOpen && <Modal title="Softwareupdate durchführen?" onClose={() => setUpdateConfirmOpen(false)} wide>
-      <p>Version {updateInfo?.latest_version} wird installiert. Vor dem Update werden Anwendung und Datenbank gesichert.</p>
+      <p>Version {updateInfo?.latest_version} wird installiert. Wählen Sie die Optionen für dieses Update.</p>
+      <div className="update-options">
+        <label className="checkbox-field"><input type="checkbox" checked={updateCreateBackups} onChange={(event) => setUpdateCreateBackups(event.target.checked)} /> Sicherungskopien von Anwendung und Datenbank erstellen</label>
+        <label className="checkbox-field"><input type="checkbox" checked={updatePackages} onChange={(event) => setUpdatePackages(event.target.checked)} /> Python- und npm-Abhängigkeiten aktualisieren</label>
+      </div>
       <div className="notice notice-error update-risk-note">Bei größeren Versionssprüngen kann die Anwendung anschließend nicht mehr korrekt laufen. Prüfen Sie deshalb die Release Notes und erstellen Sie eine eigene Sicherungskopie.</div>
       <div className="release-notes-preview"><strong>Release Notes</strong><pre>{updateInfo?.release_notes || "Für dieses Release sind keine Release Notes hinterlegt."}</pre></div>
       <a href={updateInfo?.url} target="_blank" rel="noreferrer">Release Notes auf GitHub öffnen<ExternalLink size={15} /></a>
@@ -436,5 +448,5 @@ export function SettingsManagement({ onError, onReset }) {
       </>}
       <div className="form-actions"><button type="button" className="button button-secondary" onClick={() => setUpdateModalOpen(false)}>Schließen</button></div>
     </Modal>}
-  </>;
+  </div>;
 }

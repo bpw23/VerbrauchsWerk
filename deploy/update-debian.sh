@@ -29,14 +29,26 @@ box_err() {
 }
 
 PACKAGE_MODE=""
-if [[ "${1:-}" == "--app-only" || "${1:-}" == "--full" ]]; then
-  PACKAGE_MODE="${1#--}"
+CREATE_BACKUP=true
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --app-only|--full)
+      if [[ -n "$PACKAGE_MODE" ]]; then
+        box_err "Usage: $0 [--app-only|--full] [--no-backup]"
+        exit 2
+      fi
+      PACKAGE_MODE="${1#--}"
+      ;;
+    --no-backup)
+      CREATE_BACKUP=false
+      ;;
+    *)
+      box_err "Usage: $0 [--app-only|--full] [--no-backup]"
+      exit 2
+      ;;
+  esac
   shift
-fi
-if [[ $# -ne 0 ]]; then
-  box_err "Usage: $0 [--app-only|--full]"
-  exit 2
-fi
+done
 
 if [[ "${EUID}" -ne 0 ]]; then
   box_err "Please run with sudo or as root."
@@ -55,21 +67,22 @@ if [[ ! -d "$APP_DIR/backend" || ! -d "$APP_DIR/frontend" || ! -f "$DB_PATH" ]];
   exit 1
 fi
 
-BACKUP_DIR="/var/lib/mieterstrom/backups"
-BACKUP_TIMESTAMP="$(date +%Y%m%d-%H%M%S)"
-APP_BACKUP="$BACKUP_DIR/application-$BACKUP_TIMESTAMP.tar.gz"
-DB_BACKUP="$BACKUP_DIR/database-$BACKUP_TIMESTAMP.db"
-install -d -m 0750 "$BACKUP_DIR"
+if [[ "$CREATE_BACKUP" == true ]]; then
+  BACKUP_DIR="/var/lib/mieterstrom/backups"
+  BACKUP_TIMESTAMP="$(date +%Y%m%d-%H%M%S)"
+  APP_BACKUP="$BACKUP_DIR/application-$BACKUP_TIMESTAMP.tar.gz"
+  DB_BACKUP="$BACKUP_DIR/database-$BACKUP_TIMESTAMP.db"
+  install -d -m 0750 "$BACKUP_DIR"
 
-box "Creating application backup ..."
-APP_BACKUP_PATHS=(backend frontend config deploy)
-if [[ -f "$APP_DIR/version.txt" ]]; then
-  APP_BACKUP_PATHS+=(version.txt)
-fi
-tar --exclude='frontend/node_modules' --exclude='frontend/dist' -czf "$APP_BACKUP" -C "$APP_DIR" "${APP_BACKUP_PATHS[@]}"
+  box "Creating application backup ..."
+  APP_BACKUP_PATHS=(backend frontend config deploy)
+  if [[ -f "$APP_DIR/version.txt" ]]; then
+    APP_BACKUP_PATHS+=(version.txt)
+  fi
+  tar --exclude='frontend/node_modules' --exclude='frontend/dist' -czf "$APP_BACKUP" -C "$APP_DIR" "${APP_BACKUP_PATHS[@]}"
 
-box "Creating database backup ..."
-if ! python3 - "$DB_PATH" "$DB_BACKUP" <<'PY'
+  box "Creating database backup ..."
+  if ! python3 - "$DB_PATH" "$DB_BACKUP" <<'PY'
 import sqlite3
 import sys
 
@@ -82,12 +95,15 @@ finally:
     target.close()
     source.close()
 PY
-then
-  rm -f "$DB_BACKUP"
-  box_err "Database backup failed. Update aborted."
-  exit 1
+  then
+    rm -f "$DB_BACKUP"
+    box_err "Database backup failed. Update aborted."
+    exit 1
+  fi
+  box "Backups created: $APP_BACKUP and $DB_BACKUP"
+else
+  box "Backups will not be created."
 fi
-box "Backups created: $APP_BACKUP and $DB_BACKUP"
 
 if git -C "$SCRIPT_DIR/.." rev-parse --is-inside-work-tree >/dev/null 2>&1; then
   REPO_DIR="$(git -C "$SCRIPT_DIR/.." rev-parse --show-toplevel)"
@@ -137,6 +153,8 @@ if git -C "$REPO_DIR" cat-file -e FETCH_HEAD:version.txt 2>/dev/null; then
 fi
 install -d "$APP_DIR/config"
 chown -R root:root "$APP_DIR/backend" "$APP_DIR/frontend" "$APP_DIR/config" "$APP_DIR/deploy"
+install -m 0440 "$APP_DIR/deploy/mieterstrom-update.sudoers" /etc/sudoers.d/mieterstrom-update
+visudo -cf /etc/sudoers.d/mieterstrom-update
 
 if [[ "$PACKAGE_MODE" == "full" ]]; then
   "$APP_DIR/venv/bin/pip" install --upgrade -r "$APP_DIR/backend/requirements.txt"

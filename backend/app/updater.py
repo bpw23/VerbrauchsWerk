@@ -30,11 +30,13 @@ class UpdateJobManager:
         self._lock = threading.Lock()
         self._active_job: str | None = None
 
-    def _default_command(self) -> list[str]:
+    def _default_command(self, create_backups: bool, update_packages: bool) -> list[str]:
         script = os.getenv("UPDATE_SCRIPT", "/opt/mieterstrom/deploy/update-debian.sh")
         if not Path(script).is_file():
             raise RuntimeError(f"Update-Skript nicht gefunden: {script}")
-        command = [script, "--app-only"]
+        command = [script, "--full" if update_packages else "--app-only"]
+        if not create_backups:
+            command.append("--no-backup")
         if hasattr(os, "geteuid") and os.geteuid() != 0:
             if not shutil.which("sudo"):
                 raise RuntimeError("sudo wird für das Update auf dem Server benötigt.")
@@ -51,13 +53,13 @@ class UpdateJobManager:
             "error": job["error"],
         }
 
-    def start(self) -> dict:
+    def start(self, *, create_backups: bool = True, update_packages: bool = False) -> dict:
         with self._lock:
             if self._active_job:
                 active = self._jobs.get(self._active_job)
                 if active and active["status"] == "running":
                     raise RuntimeError("Ein Update läuft bereits.")
-            command = self._command or self._default_command()
+            command = self._command or self._default_command(create_backups, update_packages)
             job_id = uuid.uuid4().hex
             job = {
                 "id": job_id,

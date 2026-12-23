@@ -1,1 +1,4 @@
 verbrauchswerk ALL=(root) NOPASSWD: /opt/mieterstrom/deploy/update-debian.sh --app-only
+verbrauchswerk ALL=(root) NOPASSWD: /opt/mieterstrom/deploy/update-debian.sh --app-only --no-backup
+verbrauchswerk ALL=(root) NOPASSWD: /opt/mieterstrom/deploy/update-debian.sh --full
+verbrauchswerk ALL=(root) NOPASSWD: /opt/mieterstrom/deploy/update-debian.sh --full --no-backup
