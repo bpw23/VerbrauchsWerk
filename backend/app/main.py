@@ -20,7 +20,10 @@ from sqlalchemy.orm import Session, joinedload
 from .auth import create_access_token, get_current_user, get_db, hash_password, require_admin, user_is_locked, verify_password
 from .database import DATABASE_URL, SessionLocal, engine, initialize_database
 from .maintenance import _new_backup_path, _sqlite_path, backup_and_reset
-from .logstore import LOG_CATEGORIES, LOG_LEVELS, add_log, write_log
+from .logstore import (
+    LOG_CATEGORIES, LOG_LEVELS, MODBUS_NO_RESPONSE_MESSAGE, add_log,
+    get_logging_preferences, modbus_no_response_excluded, update_logging_preferences, write_log,
+)
 from .mailer import send_email, smtp_configured, smtp_settings_payload
 from .models import (
     AppMetadata, Device, Invoice, InvoiceSettings, LogEntry, MeterDefinition, MeasurementPoint,
@@ -37,6 +40,7 @@ from .schemas import (
     InvoiceGenerateInput,
     InvoiceSettingsInput,
     LoginInput,
+    LoggingSettingsInput,
     ManualReadingInput,
     ReadingUpdateInput,
     MeterDefinitionCollection,
@@ -647,20 +651,25 @@ def health():
     return {"status": "ok"}
 
 
+def _visible_log_query(query, exclude_modbus_no_response: bool):
+    if exclude_modbus_no_response:
+        return query.where(~LogEntry.message.contains(MODBUS_NO_RESPONSE_MESSAGE, autoescape=True))
+    return query
+
+
 @app.get("/api/logs/unread-count")
 def unread_log_count(
     since: datetime = Query(...),
     _admin: User = Depends(require_admin),
     db: Session = Depends(get_db),
 ):
-    count = db.scalar(
-        select(func.count(LogEntry.id)).where(
-            LogEntry.category == "data_source",
-            LogEntry.level == "error",
-            LogEntry.timestamp > _db_datetime(since, db),
-        )
-    ) or 0
-    return {"count": count}
+    query = select(func.count(LogEntry.id)).where(
+        LogEntry.category == "data_source",
+        LogEntry.level == "error",
+        LogEntry.timestamp > _db_datetime(since, db),
+    )
+    query = _visible_log_query(query, modbus_no_response_excluded(db))
+    return {"count": db.scalar(query) or 0}
 
 
 @app.get("/api/logs")
@@ -680,11 +689,14 @@ def list_logs(
         query = query.where(LogEntry.category == category)
     if level is not None:
         query = query.where(LogEntry.level == level)
+    exclude_modbus_no_response = modbus_no_response_excluded(db)
+    query = _visible_log_query(query, exclude_modbus_no_response)
     entries = db.scalars(query.limit(limit)).all()
-    counts = {
-        name: db.scalar(select(func.count(LogEntry.id)).where(LogEntry.category == name)) or 0
-        for name in LOG_CATEGORIES
-    }
+    counts = {}
+    for name in LOG_CATEGORIES:
+        count_query = select(func.count(LogEntry.id)).where(LogEntry.category == name)
+        count_query = _visible_log_query(count_query, exclude_modbus_no_response)
+        counts[name] = db.scalar(count_query) or 0
     return {
         "entries": [{
             "id": item.id,
@@ -711,6 +723,7 @@ def list_log_messages(
     query = select(LogEntry.message).distinct().order_by(LogEntry.message)
     if category is not None:
         query = query.where(LogEntry.category == category)
+    query = _visible_log_query(query, modbus_no_response_excluded(db))
     return {"messages": db.scalars(query).all()}
 
 
@@ -2183,6 +2196,25 @@ def _software_update(db: Session, force: bool = False) -> dict:
         "software_update_check",
         json.dumps({"checked_at": utc_now().isoformat(), "result": result}),
     )
+    db.commit()
+    return result
+
+
+@app.get("/api/settings/logging")
+def get_logging_settings_endpoint(
+    _admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    return get_logging_preferences(db)
+
+
+@app.put("/api/settings/logging")
+def update_logging_settings_endpoint(
+    data: LoggingSettingsInput,
+    _admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    result = update_logging_preferences(db, data.exclude_modbus_no_response)
     db.commit()
     return result
 

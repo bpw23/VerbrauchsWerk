@@ -319,6 +319,12 @@ class DatabaseResetInput(BaseModel):
     confirm_backup: Literal[True]
 
 
+class LoggingSettingsInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    exclude_modbus_no_response: bool = True
+
+
 class SoftwareUpdateRunInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
 

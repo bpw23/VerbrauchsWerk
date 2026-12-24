@@ -469,7 +469,8 @@ td:first-child { align-items: center; color: #35465e; display: flex; gap: 8px; f
 .settings-checkbox { align-self: center; min-height: 0; }
 .settings-text-block-picker { margin-top: 0; max-width: 420px; }
 .settings-card-fields { margin-top: 20px; }
-.database-settings .panel-heading, .update-settings .panel-heading { margin-bottom: 18px; }
+.database-settings .panel-heading, .update-settings .panel-heading, .logging-settings .panel-heading { margin-bottom: 18px; }
+.logging-settings .field-help code { overflow-wrap: anywhere; }
 .update-version-grid { margin: 0 0 14px; }
 .text-block-editor { border-top: 1px solid #e7ecf2; margin-top: 16px; padding-top: 16px; }
 .text-block-editor .settings-group-heading { border-top: 0; margin-top: 0; padding-top: 0; }

@@ -162,8 +162,6 @@ if git -C "$REPO_DIR" cat-file -e FETCH_HEAD:version.txt 2>/dev/null; then
 fi
 install -d "$APP_DIR/config"
 chown -R root:root "$APP_DIR/backend" "$APP_DIR/frontend" "$APP_DIR/config" "$APP_DIR/deploy"
-install -m 0440 "$APP_DIR/deploy/mieterstrom-update.sudoers" /etc/sudoers.d/mieterstrom-update
-visudo -cf /etc/sudoers.d/mieterstrom-update
 
 if [[ "$PACKAGE_MODE" == "full" ]]; then
   progress 50 "Python-Abhängigkeiten werden aktualisiert"

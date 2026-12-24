@@ -8,11 +8,18 @@ from sqlalchemy.orm import Session, sessionmaker
 os.environ.setdefault("SECRET_KEY", "test-secret-key-with-at-least-32-characters")
 
 from app.database import Base
-from app.logstore import LOG_CATEGORIES, LOG_LEVELS, add_log
-from app.main import list_logs, test_meter_connection as meter_connection_endpoint, unread_log_count
+from app.logstore import LOG_CATEGORIES, LOG_LEVELS, MODBUS_NO_RESPONSE_MESSAGE, add_log, write_log
+from app.main import (
+    get_logging_settings_endpoint,
+    list_logs,
+    list_log_messages,
+    test_meter_connection as meter_connection_endpoint,
+    unread_log_count,
+    update_logging_settings_endpoint,
+)
 from app.models import Device, LogEntry, MeasurementPoint, Site, Tenant, User
 from app.modbus import poll_device, read_device_values
-from app.schemas import MeterInput, PointInput, RegisterConfig
+from app.schemas import LoggingSettingsInput, MeterInput, PointInput, RegisterConfig
 
 
 @pytest.fixture()
@@ -69,6 +76,42 @@ def test_log_categories_and_levels_are_stored_and_filterable(db):
     errors = list_logs(category="data_source", level="error", limit=500, _admin=admin, db=db)
     assert len(errors["entries"]) == 1
     assert errors["entries"][0]["message"] == "data_source-Meldung"
+
+
+def test_modbus_no_response_can_be_excluded_from_logging(db, session_factory):
+    admin = User(username="logging-settings-admin", password_hash="x", role="admin")
+    db.add(admin)
+    db.commit()
+    device = make_device(db)
+    message = f"Messpunkt konnte nicht gelesen werden: {MODBUS_NO_RESPONSE_MESSAGE}"
+
+    assert get_logging_settings_endpoint(_admin=admin, db=db) == {
+        "exclude_modbus_no_response": True,
+    }
+    assert add_log(db, "error", message, "modbus", device) is None
+    write_log(session_factory, "error", message, "modbus", device_id=device.id)
+    db.commit()
+    assert db.scalars(select(LogEntry)).all() == []
+
+    result = update_logging_settings_endpoint(
+        LoggingSettingsInput(exclude_modbus_no_response=False), admin, db,
+    )
+    assert result == {"exclude_modbus_no_response": False}
+    assert add_log(db, "error", message, "modbus", device) is not None
+    db.commit()
+    since = datetime.now(timezone.utc) - timedelta(minutes=1)
+    assert len(list_logs(category=None, level=None, limit=500, _admin=admin, db=db)["entries"]) == 1
+    assert unread_log_count(since=since, _admin=admin, db=db) == {"count": 1}
+
+    update_logging_settings_endpoint(
+        LoggingSettingsInput(exclude_modbus_no_response=True), admin, db,
+    )
+    hidden = list_logs(category=None, level=None, limit=500, _admin=admin, db=db)
+    assert hidden["entries"] == []
+    assert hidden["counts"]["data_source"] == 0
+    assert list_log_messages(category=None, _admin=admin, db=db) == {"messages": []}
+    assert unread_log_count(since=since, _admin=admin, db=db) == {"count": 0}
+    assert len(db.scalars(select(LogEntry)).all()) == 1
 
 
 def test_modbus_connection_error_is_persisted(db, session_factory, monkeypatch):

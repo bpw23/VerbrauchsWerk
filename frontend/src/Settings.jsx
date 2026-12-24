@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { CheckCircle2, Database, Download, ExternalLink, Info, Mail, Plus, RefreshCw, Send, Settings2, Trash2 } from "lucide-react";
+import { CheckCircle2, Database, Download, ExternalLink, FileText, Info, Mail, Plus, RefreshCw, Send, Settings2, Trash2 } from "lucide-react";
 import { api, dateTime, downloadApiFile } from "./api.js";
 import { Modal, Notice, PageHeading } from "./Management.jsx";
 
@@ -36,9 +36,9 @@ const databaseLabels = {
 const settingsSections = [
   { id: "invoices", label: "Abrechnungen" },
   { id: "mail", label: "E-Mail & SMTP" },
-  { id: "signature", label: "E-Mail-Signatur" },
   { id: "database", label: "Datenbank" },
   { id: "update", label: "Softwareupdate" },
+  { id: "logging", label: "Logging" },
   { id: "danger", label: "Datenbank löschen" },
 ];
 
@@ -51,6 +51,7 @@ export function SettingsManagement({ onError, onReset }) {
   const [activeSection, setActiveSection] = useState("invoices");
   const [selectedTextBlockIndex, setSelectedTextBlockIndex] = useState(-1);
   const [database, setDatabase] = useState({ counts: {}, size_bytes: 0, last_download: null });
+  const [loggingSettings, setLoggingSettings] = useState({ exclude_modbus_no_response: true });
   const [updateInfo, setUpdateInfo] = useState(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -69,6 +70,9 @@ export function SettingsManagement({ onError, onReset }) {
   const [noticeKind, setNoticeKind] = useState("error");
   const [databaseNotice, setDatabaseNotice] = useState("");
   const [databaseNoticeKind, setDatabaseNoticeKind] = useState("error");
+  const [loggingBusy, setLoggingBusy] = useState(false);
+  const [loggingNotice, setLoggingNotice] = useState("");
+  const [loggingNoticeKind, setLoggingNoticeKind] = useState("error");
   const [emailNotice, setEmailNotice] = useState("");
   const [emailNoticeKind, setEmailNoticeKind] = useState("error");
   const [smtpHelpOpen, setSmtpHelpOpen] = useState(false);
@@ -76,14 +80,15 @@ export function SettingsManagement({ onError, onReset }) {
 
   const load = useCallback(async () => {
     try {
-      const [settingsResult, databaseResult, updateResult] = await Promise.all([
-        api("/invoice-settings"), api("/settings/database"), api("/settings/update"),
+      const [settingsResult, databaseResult, updateResult, loggingResult] = await Promise.all([
+        api("/invoice-settings"), api("/settings/database"), api("/settings/update"), api("/settings/logging"),
       ]);
       const nextSettings = { ...emptySettings, ...settingsResult };
       setSettings(nextSettings);
       setSelectedTextBlockIndex(nextSettings.invoice_text_blocks?.length ? 0 : -1);
       setDatabase(databaseResult);
       setUpdateInfo(updateResult);
+      setLoggingSettings({ exclude_modbus_no_response: true, ...loggingResult });
     } catch (reason) {
       onError(reason.message);
     } finally {
@@ -187,6 +192,23 @@ export function SettingsManagement({ onError, onReset }) {
       setNotice(reason.message);
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function saveLoggingSettings(event) {
+    event.preventDefault();
+    setLoggingBusy(true);
+    setLoggingNotice("");
+    try {
+      const saved = await api("/settings/logging", { method: "PUT", body: JSON.stringify(loggingSettings) });
+      setLoggingSettings({ exclude_modbus_no_response: true, ...saved });
+      setLoggingNoticeKind("success");
+      setLoggingNotice("Die Logging-Einstellungen wurden gespeichert.");
+    } catch (reason) {
+      setLoggingNoticeKind("error");
+      setLoggingNotice(reason.message);
+    } finally {
+      setLoggingBusy(false);
     }
   }
 
@@ -302,7 +324,7 @@ export function SettingsManagement({ onError, onReset }) {
 
   const textBlocks = settings.invoice_text_blocks || [];
   const selectedTextBlock = textBlocks[selectedTextBlockIndex];
-  const showFormSection = ["invoices", "mail", "signature"].includes(activeSection);
+  const showFormSection = ["invoices", "mail"].includes(activeSection);
   const updateProgress = Math.min(100, Math.max(0, Number(updateJob?.progress) || 0));
   const updateCurrentStep = updateJob?.current_step || "Update wird gestartet";
 
@@ -370,41 +392,43 @@ export function SettingsManagement({ onError, onReset }) {
           </div>
         </>}
 
-        {activeSection === "mail" && <section className="panel mail-settings-card">
-          <div className="panel-heading"><div><h2>E-Mail & SMTP</h2>
-            <p>Admin-Benachrichtigung und SMTP-Versand.</p></div><Mail size={23} /></div>
-          <div className="form-grid settings-card-fields">
-            <label className="field-label">Admin-E-Mail<input type="email" maxLength={255} value={settings.admin_email} onChange={(event) => update("admin_email", event.target.value)} /><span className="field-help">Empfänger der jährlichen Backup-Erinnerung und des E-Mail-Tests.</span></label>
-            <label className="field-label">SMTP-Host<input maxLength={255} placeholder="smtp.example.com" value={settings.smtp_host} onChange={(event) => update("smtp_host", event.target.value)} /></label>
-            <label className="field-label">SMTP-Port<input required type="number" min={1} max={65535} value={settings.smtp_port} onChange={(event) => update("smtp_port", Number(event.target.value))} /></label>
-            <label className="field-label">SMTP-Benutzername<input maxLength={255} autoComplete="off" value={settings.smtp_username} onChange={(event) => update("smtp_username", event.target.value)} /></label>
-            <label className="field-label">Absender-E-Mail<input type="email" maxLength={255} value={settings.smtp_from} onChange={(event) => update("smtp_from", event.target.value)} /></label>
-            <label className="field-label">Verschlüsselung<select value={settings.smtp_use_ssl ? "ssl" : settings.smtp_use_tls ? "starttls" : "none"} onChange={(event) => {
-              const mode = event.target.value;
-              setSettings((current) => ({ ...current, smtp_use_tls: mode === "starttls", smtp_use_ssl: mode === "ssl" }));
-            }}><option value="none">Keine</option><option value="starttls">STARTTLS</option><option value="ssl">SSL/TLS</option></select></label>
-          </div>
-          <div className="smtp-password-info-trigger">
-            <button type="button" className="button button-secondary" onClick={() => setSmtpHelpOpen(true)}><Info size={19} />SMTP-Passwort einrichten</button>
-          </div>
-          <div className="form-actions mail-settings-actions">
-            <button type="button" className="button button-secondary" disabled={emailTestBusy || !settings.admin_email} onClick={testEmail}><Send size={19} />{emailTestBusy ? "Test wird gesendet…" : "E-Mail testen"}</button>
-            <button type="submit" className="button button-primary" disabled={busy}>{busy ? "Speichern…" : "Mail-Einstellungen speichern"}</button>
-          </div>
-          <Notice text={emailNotice} kind={emailNoticeKind} />
-        </section>}
+        {activeSection === "mail" && <>
+          <section className="panel mail-settings-card">
+            <div className="panel-heading"><div><h2>E-Mail & SMTP</h2>
+              <p>Admin-Benachrichtigung und SMTP-Versand.</p></div><Mail size={23} /></div>
+            <div className="form-grid settings-card-fields">
+              <label className="field-label">Admin-E-Mail<input type="email" maxLength={255} value={settings.admin_email} onChange={(event) => update("admin_email", event.target.value)} /><span className="field-help">Empfänger der jährlichen Backup-Erinnerung und des E-Mail-Tests.</span></label>
+              <label className="field-label">SMTP-Host<input maxLength={255} placeholder="smtp.example.com" value={settings.smtp_host} onChange={(event) => update("smtp_host", event.target.value)} /></label>
+              <label className="field-label">SMTP-Port<input required type="number" min={1} max={65535} value={settings.smtp_port} onChange={(event) => update("smtp_port", Number(event.target.value))} /></label>
+              <label className="field-label">SMTP-Benutzername<input maxLength={255} autoComplete="off" value={settings.smtp_username} onChange={(event) => update("smtp_username", event.target.value)} /></label>
+              <label className="field-label">Absender-E-Mail<input type="email" maxLength={255} value={settings.smtp_from} onChange={(event) => update("smtp_from", event.target.value)} /></label>
+              <label className="field-label">Verschlüsselung<select value={settings.smtp_use_ssl ? "ssl" : settings.smtp_use_tls ? "starttls" : "none"} onChange={(event) => {
+                const mode = event.target.value;
+                setSettings((current) => ({ ...current, smtp_use_tls: mode === "starttls", smtp_use_ssl: mode === "ssl" }));
+              }}><option value="none">Keine</option><option value="starttls">STARTTLS</option><option value="ssl">SSL/TLS</option></select></label>
+            </div>
+            <div className="smtp-password-info-trigger">
+              <button type="button" className="button button-secondary" onClick={() => setSmtpHelpOpen(true)}><Info size={19} />SMTP-Passwort einrichten</button>
+            </div>
+            <div className="form-actions mail-settings-actions">
+              <button type="button" className="button button-secondary" disabled={emailTestBusy || !settings.admin_email} onClick={testEmail}><Send size={19} />{emailTestBusy ? "Test wird gesendet…" : "E-Mail testen"}</button>
+              <button type="submit" className="button button-primary" disabled={busy}>{busy ? "Speichern…" : "Mail-Einstellungen speichern"}</button>
+            </div>
+            <Notice text={emailNotice} kind={emailNoticeKind} />
+          </section>
 
-        {activeSection === "signature" && <section className="panel email-signature-settings-card">
-          <div className="panel-heading"><div><h2>E-Mail-Signatur</h2>
-            <p>Grußformel und Name für ausgehende E-Mails.</p></div><Mail size={23} /></div>
-          <div className="form-grid settings-card-fields">
-            <label className="field-label">Grußformel<input maxLength={255} value={settings.email_greeting} onChange={(event) => update("email_greeting", event.target.value)} /></label>
-            <label className="field-label">Name in E-Mail-Signatur<input maxLength={255} value={settings.email_name} onChange={(event) => update("email_name", event.target.value)} /></label>
-          </div>
-          <div className="form-actions">
-            <button type="submit" className="button button-primary" disabled={busy}>{busy ? "Speichern…" : "Signatur speichern"}</button>
-          </div>
-        </section>}
+          <section className="panel email-signature-settings-card">
+            <div className="panel-heading"><div><h2>E-Mail-Signatur</h2>
+              <p>Grußformel und Name für ausgehende E-Mails.</p></div><Mail size={23} /></div>
+            <div className="form-grid settings-card-fields">
+              <label className="field-label">Grußformel<input maxLength={255} value={settings.email_greeting} onChange={(event) => update("email_greeting", event.target.value)} /></label>
+              <label className="field-label">Name in E-Mail-Signatur<input maxLength={255} value={settings.email_name} onChange={(event) => update("email_name", event.target.value)} /></label>
+            </div>
+            <div className="form-actions">
+              <button type="submit" className="button button-primary" disabled={busy}>{busy ? "Speichern…" : "Signatur speichern"}</button>
+            </div>
+          </section>
+        </>}
       </>}
     </form>}
     <Notice text={notice} kind={noticeKind} />
@@ -438,9 +462,20 @@ export function SettingsManagement({ onError, onReset }) {
       {updateInfo?.error
         ? <div className="update-status update-status-error"><Info size={22} /><div><strong>Prüfung fehlgeschlagen</strong><p>{updateInfo.error}</p></div></div>
         : updateInfo?.available
-          ? <div className="update-status update-status-available"><Download size={22} /><div><strong>Update verfügbar</strong><p>Version {updateInfo.latest_version} kann mit vorheriger Sicherung installiert werden.</p></div><div className="update-status-actions"><a className="button button-secondary" href={updateInfo.url} target="_blank" rel="noreferrer">Release Notes<ExternalLink size={16} /></a><button type="button" className="button button-primary" disabled={updateBusy} onClick={() => ["running", "restarting"].includes(updateJob?.status) ? setUpdateModalOpen(true) : openUpdateConfirmation()}><RefreshCw size={18} className={["running", "restarting"].includes(updateJob?.status) ? "animate-spin" : ""} />{["running", "restarting"].includes(updateJob?.status) ? "Update läuft…" : "Update installieren"}</button></div></div>
+          ? <div className="update-status update-status-available"><Download size={22} /><div><strong>Update verfügbar</strong><p>Version {updateInfo.latest_version} kann mit vorheriger Sicherung installiert werden.</p></div><div className="update-status-actions"><a className="button button-secondary" href={updateInfo.url} target="_blank" rel="noreferrer">Release Notes<ExternalLink size={16} /></a><button type="button" className="button button-primary" disabled={updateBusy} onClick={() => ["running", "restarting"].includes(updateJob?.status) ? setUpdateModalOpen(true) : openUpdateConfirmation()}><RefreshCw size={18} className={["running", "restarting"].includes(updateJob?.status) ? "animate-spin" : ""} />{["running", "restarting"].includes(updateJob?.status) ? "Update läuft…" : "Update durchführen"}</button></div></div>
           : <div className="update-status update-status-current"><CheckCircle2 size={22} /><div><strong>{updateInfo ? "Sie verwenden die neueste Version." : "Update-Status wird geladen…"}</strong><p>{updateInfo ? "Es ist keine neue Version auf GitHub verfügbar." : "Die Versionen werden von GitHub abgerufen."}</p></div></div>}
     </section>}
+    {activeSection === "logging" && <form className="panel logging-settings" onSubmit={saveLoggingSettings}>
+      <div className="panel-heading"><div><h2>Logging</h2><p>Meldungen filtern, die im Logging nicht angezeigt werden sollen.</p></div><FileText size={23} /></div>
+      <label className="checkbox-field">
+        <input type="checkbox" disabled={loading} checked={loggingSettings.exclude_modbus_no_response} onChange={(event) => setLoggingSettings((current) => ({ ...current, exclude_modbus_no_response: event.target.checked }))} />
+        Modbus-Fehlermeldung vom Logging ausnehmen
+      </label>
+      <p className="field-help"><code>Modbus Error: [Input/Output] No response received after 3 retries, continue with next request</code></p>
+      <p className="field-help">Neue passende Einträge werden nicht gespeichert. Bereits vorhandene Einträge werden im Logging ausgeblendet.</p>
+      <div className="form-actions"><button type="submit" className="button button-primary" disabled={loading || loggingBusy}>{loggingBusy ? "Speichern…" : "Logging-Einstellungen speichern"}</button></div>
+      <Notice text={loggingNotice} kind={loggingNoticeKind} />
+    </form>}
     {activeSection === "danger" && <section className="panel danger-zone">
       <div className="panel-heading"><div><h2>Datenbank löschen</h2>
         <p>Setzt das gesamte Programm zurück. Vorher wird automatisch eine datierte Sicherungskopie erstellt.</p></div><Trash2 size={23} /></div>
