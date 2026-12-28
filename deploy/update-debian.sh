@@ -170,10 +170,12 @@ else
   progress 50 "Python-Abhängigkeiten werden übersprungen"
 fi
 
+NPM_CACHE_DIR="$(mktemp -d)"
+trap 'rm -rf "$NPM_CACHE_DIR"' EXIT
 pushd "$APP_DIR/frontend" >/dev/null
 if [[ "$PACKAGE_MODE" == "full" ]]; then
   progress 60 "npm-Abhängigkeiten werden aktualisiert"
-  npm update
+  HOME="$NPM_CACHE_DIR" npm_config_cache="$NPM_CACHE_DIR" npm update
 else
   progress 60 "npm-Abhängigkeiten werden übersprungen"
   if [[ ! -d node_modules ]]; then
@@ -183,7 +185,7 @@ else
   box "npm dependencies will not be updated."
 fi
 progress 70 "Frontend wird erstellt"
-npm run build
+HOME="$NPM_CACHE_DIR" npm_config_cache="$NPM_CACHE_DIR" npm run build
 popd >/dev/null
 
 progress 80 "Frontend-Dateien werden veröffentlicht"
