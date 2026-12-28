@@ -210,8 +210,6 @@ Nachfolgende Beiträge und Änderungen sind von der ursprünglichen Urheberschaf
   - wenn benutzer noch kein 2fa, dann auffoderung bei erstmaligem login mit username/pwd
   - 
 
-#### Diagramme ziegen immer letzte 3 Tage an, was falsch ist
-
 #### Web API Json lesen
 ```
 {
