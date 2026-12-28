@@ -165,7 +165,9 @@ chown -R root:root "$APP_DIR/backend" "$APP_DIR/frontend" "$APP_DIR/config" "$AP
 
 if [[ "$PACKAGE_MODE" == "full" ]]; then
   progress 50 "Python-Abhängigkeiten werden aktualisiert"
+  umask 0022
   "$APP_DIR/venv/bin/pip" install --upgrade -r "$APP_DIR/backend/requirements.txt"
+  chmod -R a+rX "$APP_DIR/venv"
 else
   progress 50 "Python-Abhängigkeiten werden übersprungen"
 fi
