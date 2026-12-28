@@ -351,6 +351,7 @@ function Dashboard({ onError }) {
   const [selectedRenterKey, setSelectedRenterKey] = useState("");
   const [selectedObjectKey, setSelectedObjectKey] = useState("all");
   const [readings, setReadings] = useState([]);
+  const [readingCount, setReadingCount] = useState(0);
   const [meters, setMeters] = useState([]);
   const [daily, setDaily] = useState([]);
   const [monthly, setMonthly] = useState([]);
@@ -404,6 +405,7 @@ function Dashboard({ onError }) {
     }
     if (!scope) {
       setReadings([]);
+      setReadingCount(0);
       setMeters([]);
       setDaily([]);
       setMonthly([]);
@@ -415,19 +417,23 @@ function Dashboard({ onError }) {
     try {
       const since = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
       const readingQuery = new URLSearchParams({ ...scope, since, limit: "3000" });
+      const countQuery = new URLSearchParams({ ...scope, since });
+      if (meterFilter !== "all") countQuery.set("device_id", meterFilter);
       const meterQuery = new URLSearchParams(scope);
       const dailyQuery = new URLSearchParams({ ...scope, days: "30" });
       const monthlyRequest = validYear
         ? api(`/consumption/monthly?${new URLSearchParams({ ...scope, year: String(numericYear) })}`)
         : Promise.resolve({ months: [] });
-      const [nextReadings, nextMeters, dailyResult, monthlyResult] = await Promise.all([
+      const [nextReadings, countResult, nextMeters, dailyResult, monthlyResult] = await Promise.all([
         api(`/readings?${readingQuery}`),
+        api(`/readings/count?${countQuery}`),
         api(`/meters?${meterQuery}`),
         api(`/consumption/daily?${dailyQuery}`),
         monthlyRequest,
       ]);
       if (requestId !== requestSequence.current) return;
       setReadings(nextReadings);
+      setReadingCount(countResult.count || 0);
       setMeters(nextMeters);
       setDaily(dailyResult.points || []);
       setMonthly(monthlyResult.months || []);
@@ -436,7 +442,7 @@ function Dashboard({ onError }) {
     } finally {
       if (requestId === requestSequence.current) setLoading(false);
     }
-  }, [available, selectedObject, selectedRenter, selectedObjectKey, selectedRenterKey, year, onError]);
+  }, [available, selectedObject, selectedRenter, selectedObjectKey, selectedRenterKey, meterFilter, year, onError]);
 
   useEffect(() => { loadData(); }, [loadData]);
   useEffect(() => { setMeterFilter("all"); }, [selectedRenterKey, selectedObjectKey]);
@@ -534,11 +540,11 @@ function Dashboard({ onError }) {
         </select></label>
         <label className="field-label year-field">Jahr<input type="number" min={2000} max={2100} required value={year} onChange={(event) => setYear(event.target.value)} /></label>
         <label className="field-label">Zähler<select value={meterFilter} onChange={(event) => setMeterFilter(event.target.value)}><option value="all">Alle Zähler</option>{meters.map((meter) => <option value={meter.id} key={meter.id}>{meter.name} · Nr. {meter.meter_number || "—"}</option>)}</select></label>
-        <span className="refresh-note">{selectedMeter?.reading_mode === "modbus" ? `Abfrageintervall: alle ${selectedMeter.interval_minutes} Minuten` : ""}</span>
+        <span className="refresh-note">{selectedMeter && selectedMeter.reading_mode !== "manual" ? `Abfrageintervall: alle ${selectedMeter.interval_minutes} Minuten` : ""}</span>
       </div>
       <div className="stats-grid dashboard-stats">
         <StatCard icon={<Gauge />} label="Zähler" value={meters.length} detail="im ausgewählten Filter" />
-        <StatCard icon={<Activity />} label="Messwerte (30 Tage)" value={filteredReadings.length.toLocaleString("de-DE")} detail={meterFilter === "all" ? "alle Zähler" : "gefilterter Zähler"} />
+        <StatCard icon={<Activity />} label="Messwerte (30 Tage)" value={readingCount.toLocaleString("de-DE")} detail={meterFilter === "all" ? "alle Zähler" : "gefilterter Zähler"} />
         <StatCard icon={<RefreshCw />} label="Letzte Erfassung" value={newest ? dateTime(newest.timestamp) : "—"} detail={newest ? newest.site : "Noch keine Messwerte"} />
       </div>
       <div className="panel monthly-panel">
@@ -578,7 +584,7 @@ function Dashboard({ onError }) {
           <tbody>{latestByPoint.map((reading) => <tr key={reading.point_id}><td><span className="point-indicator" />{reading.point}</td><td>{reading.site}</td><td>{reading.device}</td><td className="value-cell">{Number(reading.value).toLocaleString("de-DE", { maximumFractionDigits: 3 })} <span>{reading.unit}</span></td><td className="time-cell">{dateTime(reading.timestamp)}</td></tr>)}</tbody></table></div>}
       </div>
     </>}
-    <div className="page-footnote">Werte werden gemäß Zählerintervall abgefragt.</div>
+    <div className="page-footnote">Messwerte werden gemäß dem individuellen Zählerintervall erfasst.</div>
   </>;
 }
 

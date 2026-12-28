@@ -40,8 +40,23 @@ function pointsWithoutIds(points = []) {
   });
 }
 
+function emptyJsonConfig() {
+  return { json_path: "", scale: 1, offset: 0 };
+}
+
 function pointForPayload(point, readingMode) {
-  if (readingMode !== "modbus") return { ...point, register: null };
+  if (readingMode === "manual") return { ...point, register: null };
+  if (readingMode === "web_api") {
+    const config = point.register || emptyJsonConfig();
+    return {
+      ...point,
+      register: {
+        json_path: (config.json_path || "").trim(),
+        scale: Number(config.scale ?? 1),
+        offset: Number(config.offset ?? 0),
+      },
+    };
+  }
   const register = point.register || emptyPoint().register;
   return {
     ...point,
@@ -148,6 +163,7 @@ function PointEditor({ points, onChange, readingMode = "modbus" }) {
   const [sectionOpen, setSectionOpen] = useState(false);
   const [openPoints, setOpenPoints] = useState(() => new Set());
   const isModbus = readingMode === "modbus";
+  const isWebApi = readingMode === "web_api";
 
   function togglePoint(key) {
     setOpenPoints((current) => {
@@ -160,7 +176,8 @@ function PointEditor({ points, onChange, readingMode = "modbus" }) {
 
   function addPoint() {
     const point = emptyPoint();
-    onChange([...points, { ...point, register: isModbus ? point.register : null }]);
+    const register = isModbus ? point.register : isWebApi ? emptyJsonConfig() : null;
+    onChange([...points, { ...point, register }]);
     setSectionOpen(true);
     setOpenPoints((current) => new Set(current).add(points.length));
   }
@@ -170,15 +187,16 @@ function PointEditor({ points, onChange, readingMode = "modbus" }) {
   }
 
   function updateRegister(index, field, value) {
+    const fallback = isWebApi ? emptyJsonConfig() : emptyPoint().register;
     onChange(points.map((point, current) => current === index ? {
       ...point,
-      register: { ...(point.register || emptyPoint().register), [field]: value },
+      register: { ...(point.register || fallback), [field]: value },
     } : point));
   }
 
   return <div className="point-editor">
     <div className="panel-heading point-editor-heading"><div><h3>Messpunkte</h3>
-      <p>{isModbus ? "Modbus-Register und Skalierung je Messpunkt." : "Nur Name und Einheit je Messpunkt."}</p></div>
+      <p>{isModbus ? "Modbus-Register und Skalierung je Messpunkt." : isWebApi ? "JSON-Pfad und Skalierung je Messpunkt." : "Nur Name und Einheit je Messpunkt."}</p></div>
       <div className="point-editor-actions"><span className="count-pill">{points.length}</span>
         <button type="button" className="button button-secondary" aria-expanded={sectionOpen} onClick={() => setSectionOpen((current) => !current)}>
           {sectionOpen ? "Einklappen" : "Aufklappen"}<ChevronDown size={20} className={sectionOpen ? "rotate-180" : ""} />
@@ -215,6 +233,12 @@ function PointEditor({ points, onChange, readingMode = "modbus" }) {
               </select></label>
               <label className="field-label">Skalierung<input required type="number" step="any" value={register.scale} onChange={(event) => updateRegister(index, "scale", Number(event.target.value))} /></label>
               <label className="field-label">Offset<input required type="number" step="any" value={register.offset} onChange={(event) => updateRegister(index, "offset", Number(event.target.value))} /></label>
+              <label className="field-label form-span-2">Kommentar<input maxLength={1000} value={point.comment || ""} onChange={(event) => updatePoint(index, "comment", event.target.value)} /></label>
+              <label className="checkbox-field form-span-2"><input type="checkbox" checked={point.enabled} onChange={(event) => updatePoint(index, "enabled", event.target.checked)} /> Messpunkt aktiv</label>
+            </> : isWebApi ? <>
+              <label className="field-label form-span-2">JSON-Pfad<input required maxLength={255} placeholder="z. B. StatusSNS.WAERME.Energie" value={point.register?.json_path || ""} onChange={(event) => updateRegister(index, "json_path", event.target.value)} /></label>
+              <label className="field-label">Skalierung<input required type="number" step="any" value={point.register?.scale ?? 1} onChange={(event) => updateRegister(index, "scale", Number(event.target.value))} /></label>
+              <label className="field-label">Offset<input required type="number" step="any" value={point.register?.offset ?? 0} onChange={(event) => updateRegister(index, "offset", Number(event.target.value))} /></label>
               <label className="field-label form-span-2">Kommentar<input maxLength={1000} value={point.comment || ""} onChange={(event) => updatePoint(index, "comment", event.target.value)} /></label>
               <label className="checkbox-field form-span-2"><input type="checkbox" checked={point.enabled} onChange={(event) => updatePoint(index, "enabled", event.target.checked)} /> Messpunkt aktiv</label>
             </> : <p className="field-help form-span-2">Für Ablesezähler werden nur Name und Einheit benötigt.</p>}
@@ -603,10 +627,14 @@ function MeterManager({ onError }) {
       reading_mode: mode,
       tenant_reading_enabled: mode === "manual" ? current.tenant_reading_enabled : false,
       host: mode === "manual" ? "" : current.host,
-      meter_definition: mode === "manual" ? "" : current.meter_definition,
+      meter_definition: mode === "modbus" ? current.meter_definition : "",
       points: current.points.map((point) => ({
         ...point,
-        register: mode === "modbus" ? (point.register || emptyPoint().register) : null,
+        register: mode === "modbus"
+          ? (point.register && "address" in point.register ? point.register : emptyPoint().register)
+          : mode === "web_api"
+            ? (point.register && "json_path" in point.register ? point.register : emptyJsonConfig())
+            : null,
       })),
     }));
   }
@@ -704,10 +732,10 @@ function MeterManager({ onError }) {
   }
 
   function listMain(item, decommissioned = false) {
-    const connection = item.reading_mode === "manual" ? "Ablesezähler" : "Modbus";
+    const connection = item.reading_mode === "manual" ? "Ablesezähler" : item.reading_mode === "web_api" ? "Web API (JSON)" : "Modbus";
     return <div className="meter-list-main">
       <div className="meter-list-title"><MeterKindIcon kind={item.kind} /><div className="meter-list-identity"><strong>{item.name}</strong><span className="meter-list-number"># {item.meter_number || "—"}</span></div></div>
-      <div className="meter-list-meta"><span>{item.renter || "Kein Mieter"} · {item.rental_object || "Nicht zugeordnet"}</span><span>{decommissioned ? `Ausgebaut: ${item.decommissioned_at ? dateTime(item.decommissioned_at) : "—"}` : connection}</span><span>{item.reading_mode === "modbus" ? `Intervall: ${item.interval_minutes} min` : "Manuelle Erfassung"}</span></div>
+      <div className="meter-list-meta"><span>{item.renter || "Kein Mieter"} · {item.rental_object || "Nicht zugeordnet"}</span><span>{decommissioned ? `Ausgebaut: ${item.decommissioned_at ? dateTime(item.decommissioned_at) : "—"}` : connection}</span><span>{item.reading_mode !== "manual" ? `Intervall: ${item.interval_minutes} min` : "Manuelle Erfassung"}</span></div>
       <div className="meter-list-dates"><span>Installation: {item.installation_date || "—"}</span><span>Tauschfrist: {item.replacement_date || "—"}</span>{item.is_expired && !decommissioned && <span className="meter-expired-badge"><CircleAlert size={20} /><CalendarClock size={20} /> Tauschdatum erreicht</span>}</div>
     </div>;
   }
@@ -743,7 +771,7 @@ function MeterManager({ onError }) {
           {meterKinds.map((kind) => <option value={kind.value} key={kind.value}>{kind.label}</option>)}
         </select>{form.meter_definition && <span className="field-help">Wird vom ausgewählten Zählerprofil übernommen.</span>}</label>
         <label className="field-label">Erfassungsart<select value={form.reading_mode} onChange={(event) => selectReadingMode(event.target.value)}>
-          <option value="modbus">Modbus-Zähler</option><option value="manual">Ablesezähler</option>
+          <option value="modbus">Modbus-Zähler</option><option value="web_api">Web API (JSON)</option><option value="manual">Ablesezähler</option>
         </select></label>
         {form.reading_mode === "manual" && <label className="checkbox-field form-span-2"><input type="checkbox" checked={Boolean(form.tenant_reading_enabled)} onChange={(event) => update("tenant_reading_enabled", event.target.checked)} /> Mieter dürfen diesen Zähler ablesen</label>}
         <label className="field-label">Mietobjekt<select value={form.rental_object_id} onChange={(event) => update("rental_object_id", event.target.value)}>
@@ -758,14 +786,18 @@ function MeterManager({ onError }) {
           <label className="field-label">Zähleradresse<input required type="number" min={0} max={255} value={form.unit_id} onChange={(event) => update("unit_id", event.target.value)} /></label>
           <label className="field-label">Abfrageintervall in Minuten<input required type="number" min={1} max={10080} value={form.interval_minutes} onChange={(event) => update("interval_minutes", event.target.value)} /></label>
         </>}
+        {form.reading_mode === "web_api" && <>
+          <label className="field-label form-span-2">Web-API-URL (JSON)<input required type="url" maxLength={255} placeholder="http://192.168.1.50/cm?cmnd=Status%2010" value={form.host || ""} onChange={(event) => update("host", event.target.value)} /></label>
+          <label className="field-label">Abfrageintervall in Minuten<input required type="number" min={1} max={10080} value={form.interval_minutes} onChange={(event) => update("interval_minutes", event.target.value)} /></label>
+        </>}
         <label className="field-label form-span-2">Kommentar<textarea value={form.comment || ""} onChange={(event) => update("comment", event.target.value)} /></label>
         <label className="checkbox-field form-span-2"><input type="checkbox" checked={form.enabled} onChange={(event) => update("enabled", event.target.checked)} /> Zähler aktiv</label>
       </div>
       <PointEditor points={form.points} onChange={(points) => update("points", points)} readingMode={form.reading_mode} />
       <p className="field-help">Entfernte Messpunkte werden beim Speichern gelöscht. Bestehende Messwerte eines entfernten Punktes werden ebenfalls entfernt.</p>
-      {form.reading_mode === "modbus" && <div className="meter-test-info" aria-live="polite">{testDetails}</div>}
+      {form.reading_mode !== "manual" && <div className="meter-test-info" aria-live="polite">{testDetails}</div>}
       <div className="form-actions">
-        {form.reading_mode === "modbus" && testActions}
+        {form.reading_mode !== "manual" && testActions}
         {editingId && <button type="button" className="button button-secondary" onClick={reset}>Abbrechen</button>}
         <button className="button button-primary" disabled={busy}><RefreshCw size={20} className={busy ? "animate-spin" : ""} />{busy ? "Speichern…" : editingId ? "Änderungen speichern" : "Zähler anlegen"}</button>
       </div>

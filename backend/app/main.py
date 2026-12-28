@@ -30,6 +30,7 @@ from .models import (
     Reading, RentalObject, Renter, Site, Tenant, User, utc_now,
 )
 from .modbus import poll_device, read_device_values
+from .web_api import poll_web_api_device, read_web_api_values
 from .updater import UpdateJobManager
 from .invoicing import APP_VERSION, MONTH_NAMES, build_invoice_pdf
 from .text_blocks import DEFAULT_INVOICE_TEXT_BLOCKS
@@ -39,6 +40,7 @@ from .schemas import (
     DatabaseResetInput,
     InvoiceGenerateInput,
     InvoiceSettingsInput,
+    JsonPathConfig,
     LoginInput,
     LoggingSettingsInput,
     ManualReadingInput,
@@ -49,6 +51,7 @@ from .schemas import (
     MeterStatusInput,
     PointInput,
     PasswordChangeInput,
+    RegisterConfig,
     RentalObjectCreateInput,
     RenterCreateInput,
     RenterUpdateInput,
@@ -468,8 +471,10 @@ def _sync_meter_points(db: Session, device: Device, point_inputs: list[PointInpu
     if point_inputs is None:
         return
     for index, point_data in enumerate(point_inputs, start=1):
-        if device.reading_mode == "modbus" and point_data.register is None:
+        if device.reading_mode == "modbus" and not isinstance(point_data.register, RegisterConfig):
             raise HTTPException(status_code=400, detail=f"Messpunkt {index}: Modbus-Register ist erforderlich")
+        if device.reading_mode == "web_api" and not isinstance(point_data.register, JsonPathConfig):
+            raise HTTPException(status_code=400, detail=f"Messpunkt {index}: JSON-Pfad ist erforderlich")
         if device.reading_mode == "manual" and point_data.register is not None:
             raise HTTPException(status_code=400, detail="Manuelle Messpunkte dürfen kein Modbus-Register enthalten")
     original_points = list(device.points)
@@ -587,22 +592,25 @@ async def _poll_loop():
         try:
             with SessionLocal() as db:
                 devices = db.scalars(
-                    select(Device).where(Device.reading_mode == "modbus")
+                    select(Device).where(Device.reading_mode.in_(["modbus", "web_api"]))
                 ).all()
                 now = datetime.now(timezone.utc)
-                due_ids = [
-                    device.id for device in devices
+                due_devices = [
+                    (device.id, device.reading_mode) for device in devices
                     if device.last_polled_at is None
                     or now >= _utc(device.last_polled_at) + timedelta(minutes=device.interval_minutes)
                 ]
-            for device_id in due_ids:
-                await asyncio.to_thread(poll_device, device_id, SessionLocal)
+            for device_id, reading_mode in due_devices:
+                if reading_mode == "web_api":
+                    await asyncio.to_thread(poll_web_api_device, device_id, SessionLocal)
+                else:
+                    await asyncio.to_thread(poll_device, device_id, SessionLocal)
         except asyncio.CancelledError:
             raise
         except Exception as exc:
-            logger.exception("Fehler in der Modbus-Polling-Schleife")
+            logger.exception("Fehler in der Polling-Schleife")
             write_log(
-                SessionLocal, "error", f"Fehler in der Modbus-Polling-Schleife: {exc}", "modbus",
+                SessionLocal, "error", f"Fehler in der Polling-Schleife: {exc}", "modbus",
             )
         await asyncio.sleep(10)
 
@@ -1277,14 +1285,15 @@ def test_meter_connection(
         )
         for point in point_inputs
     ]
+    source = "web_api" if data.reading_mode == "web_api" else "modbus"
     try:
-        results = read_device_values(device, points)
+        results = read_web_api_values(device, points) if data.reading_mode == "web_api" else read_device_values(device, points)
     except ValueError as exc:
-        _log_event(db, "data_source", f"Verbindungstest für {data.name} fehlgeschlagen: {exc}", level="error", source="modbus", device=device)
+        _log_event(db, "data_source", f"Verbindungstest für {data.name} fehlgeschlagen: {exc}", level="error", source=source, device=device)
         db.commit()
         raise HTTPException(status_code=400, detail=str(exc))
     except Exception as exc:
-        _log_event(db, "data_source", f"Verbindungstest für {data.name} fehlgeschlagen: {exc}", level="error", source="modbus", device=device)
+        _log_event(db, "data_source", f"Verbindungstest für {data.name} fehlgeschlagen: {exc}", level="error", source=source, device=device)
         db.commit()
         raise HTTPException(status_code=502, detail=str(exc))
     for result in results:
@@ -1869,6 +1878,33 @@ def _reading_payload(row) -> dict:
         "point_id": point.id,
         "point": point.name,
     }
+
+
+@app.get("/api/readings/count")
+def count_readings(
+    tenant_id: int | None = None,
+    rental_object_id: int | None = None,
+    renter_id: int | None = None,
+    device_id: int | None = None,
+    since: datetime | None = None,
+    until: datetime | None = None,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    query = _readings_query(user).with_only_columns(func.count(Reading.id)).order_by(None)
+    if tenant_id is not None:
+        query = query.where(Tenant.id == tenant_id)
+    if rental_object_id is not None:
+        query = query.where(RentalObject.id == rental_object_id)
+    if renter_id is not None:
+        query = query.where(RentalObject.renter_id == renter_id)
+    if device_id is not None:
+        query = query.where(Device.id == device_id)
+    if since is not None:
+        query = query.where(Reading.timestamp >= _db_datetime(since, db))
+    if until is not None:
+        query = query.where(Reading.timestamp < _db_datetime(until, db))
+    return {"count": db.scalar(query) or 0}
 
 
 @app.get("/api/readings")

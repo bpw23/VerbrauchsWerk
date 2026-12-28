@@ -5,7 +5,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 
 
 MeterKind = Literal["strom", "wasser", "gas", "heizung", "luft"]
-ReadingMode = Literal["modbus", "manual"]
+ReadingMode = Literal["modbus", "manual", "web_api"]
 
 
 def _validate_meter_number(value: str) -> str:
@@ -25,11 +25,22 @@ def _validate_connection(model):
             raise ValueError("Ablesezähler können kein Modbus-Profil verwenden")
         if any(point.register is not None for point in model.points or []):
             raise ValueError("Manuelle Messpunkte dürfen kein Modbus-Register enthalten")
+    elif model.reading_mode == "web_api":
+        url = model.host.strip()
+        if not url:
+            raise ValueError("URL ist für Web-API-Zähler erforderlich")
+        if not (url.startswith("http://") or url.startswith("https://")):
+            raise ValueError("URL muss mit http:// oder https:// beginnen")
+        if model.meter_definition:
+            raise ValueError("Web-API-Zähler können kein Modbus-Profil verwenden")
+        for index, point in enumerate(model.points or [], start=1):
+            if not isinstance(point.register, JsonPathConfig):
+                raise ValueError(f"Messpunkt {index}: JSON-Pfad ist erforderlich")
     else:
         if not model.host.strip():
             raise ValueError("Host/IP ist für Modbus-Zähler erforderlich")
         for index, point in enumerate(model.points or [], start=1):
-            if point.register is None:
+            if not isinstance(point.register, RegisterConfig):
                 raise ValueError(f"Messpunkt {index}: Modbus-Register ist erforderlich")
     return model
 
@@ -57,12 +68,27 @@ class RegisterConfig(BaseModel):
         return self
 
 
+class JsonPathConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    json_path: str = Field(min_length=1, max_length=255)
+    scale: float = Field(default=1, allow_inf_nan=False)
+    offset: float = Field(default=0, allow_inf_nan=False)
+
+    @field_validator("json_path", mode="before")
+    @classmethod
+    def validate_json_path(cls, value):
+        if not isinstance(value, str) or not value.strip():
+            raise ValueError("JSON-Pfad darf nicht leer sein")
+        return value.strip()
+
+
 class PointInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     id: int | None = Field(default=None, gt=0)
     name: str = Field(max_length=160)
-    register: RegisterConfig | None = None
+    register: RegisterConfig | JsonPathConfig | None = None
     unit: str = Field(default="", max_length=32)
     comment: str = ""
     enabled: bool = True
