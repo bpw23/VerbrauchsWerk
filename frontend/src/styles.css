@@ -85,6 +85,11 @@ button { cursor: pointer; }
 .panel-badge { align-items: center; background: #eef7f2; border-radius: 20px; color: #45876d; display: inline-flex; font-size: 11px; gap: 6px; padding: 6px 9px; }
 .panel-badge span, .point-indicator, .user-chip-dot { background: #58aa7d; border-radius: 50%; height: 6px; width: 6px; }
 .chart-wrap { height: 280px; margin-top: 20px; width: 100%; }
+.chart-legend { align-items: center; display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-top: 12px; }
+.chart-legend-item { align-items: center; background: #f8fafc; border: 1px solid #e5ebf1; border-radius: 999px; color: #6f7d91; cursor: pointer; display: inline-flex; font-size: 12px; gap: 7px; opacity: .65; padding: 5px 11px; transition: border-color .15s, color .15s, background-color .15s, opacity .15s; }
+.chart-legend-item:hover { border-color: #cbd5e1; color: #24344d; opacity: 1; }
+.chart-legend-item.active { background: #ffffff; border-color: #b7c6d7; color: #17243b; font-weight: 600; opacity: 1; }
+.chart-legend-dot { border-radius: 3px; flex: 0 0 auto; height: 10px; width: 10px; }
 .chart-placeholder { align-items: center; color: #98a3b1; display: flex; flex-direction: column; font-size: 13px; gap: 10px; height: 230px; justify-content: center; }
 .readings-panel { padding-bottom: 8px; }
 .readings-panel .panel-heading { margin-bottom: 15px; }

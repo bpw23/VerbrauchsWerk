@@ -5,7 +5,7 @@ import {
   Trash2, Users, X, Settings2, Menu,
 } from "lucide-react";
 import {
-  Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis,
+  Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis,
 } from "recharts";
 import { api, dateTime, getToken, saveToken } from "./api.js";
 import { RentalObjectManagement, RenterManagement } from "./Management.jsx";
@@ -355,6 +355,7 @@ function Dashboard({ onError }) {
   const [daily, setDaily] = useState([]);
   const [monthly, setMonthly] = useState([]);
   const [chartMode, setChartMode] = useState("daily");
+  const [selectedChartPointKey, setSelectedChartPointKey] = useState("");
   const [year, setYear] = useState(String(new Date().getFullYear()));
   const numericYear = Number(year);
   const validYear = year.trim() !== "" && Number.isInteger(numericYear) && numericYear >= 2000 && numericYear <= 2100;
@@ -483,9 +484,26 @@ function Dashboard({ onError }) {
 
   const monthlyChart = useMemo(() => buildMonthlyChart(monthlyPoints), [monthlyPoints]);
   const chart = chartMode === "monthly" ? monthlyChart : dailyChart;
-  const chartHasValues = chart.data.some((row) =>
-    [...chart.pointNames.keys()].some((key) => row[key] !== null && row[key] !== undefined)
-  );
+  const chartPointEntries = useMemo(() => [...chart.pointNames.entries()], [chart.pointNames]);
+  const firstEntryWithValues = useMemo(() => chartPointEntries.find(([key]) =>
+    chart.data.some((row) => row[key] !== null && row[key] !== undefined)
+  )?.[0] || "", [chart.data, chartPointEntries]);
+  const activeChartPointKey = chart.pointNames.has(selectedChartPointKey)
+    ? selectedChartPointKey
+    : (firstEntryWithValues || chartPointEntries[0]?.[0] || "");
+  const activeChartPointEntry = chartPointEntries.find(([key]) => key === activeChartPointKey) || null;
+  const activeChartColor = activeChartPointEntry
+    ? colors[chartPointEntries.indexOf(activeChartPointEntry) % colors.length]
+    : colors[0];
+  const chartHasValues = activeChartPointKey
+    ? chart.data.some((row) => row[activeChartPointKey] !== null && row[activeChartPointKey] !== undefined)
+    : false;
+
+  useEffect(() => {
+    if (activeChartPointKey !== selectedChartPointKey) {
+      setSelectedChartPointKey(activeChartPointKey);
+    }
+  }, [activeChartPointKey, selectedChartPointKey]);
 
   const newest = filteredReadings[0];
   const rentalObjects = available.filter((item) => item.kind === "rental_object");
@@ -535,11 +553,24 @@ function Dashboard({ onError }) {
       <div className="panel chart-panel">
         <div className="panel-heading"><div><h2>Messwertverlauf</h2><p>{chartMode === "daily" ? "Tageswerte aus den Zählerständen der letzten 30 Tage" : `Monatswerte des gewählten Jahres ${validYear ? numericYear : "—"}`}</p></div>
           <div className="tab-bar chart-mode-switch"><button type="button" className={chartMode === "daily" ? "tab-active" : ""} onClick={() => setChartMode("daily")}>Tageswerte</button><button type="button" className={chartMode === "monthly" ? "tab-active" : ""} onClick={() => setChartMode("monthly")}>Monatswerte</button></div></div>
-        {loading ? <div className="chart-placeholder">Messwerte werden geladen…</div> : chartHasValues ? <div className="chart-wrap"><ResponsiveContainer width="100%" height="100%"><BarChart data={chart.data} margin={{ top: 10, right: 12, bottom: 4, left: 0 }}>
-          <CartesianGrid stroke="#edf0f5" vertical={false} /><XAxis dataKey="label" tick={{ fill: "#8995a8", fontSize: 12 }} tickLine={false} axisLine={false} minTickGap={35} /><YAxis tick={{ fill: "#8995a8", fontSize: 12 }} tickLine={false} axisLine={false} width={48} />
-          <Tooltip formatter={(value) => value === null || value === undefined ? "—" : Number(value).toLocaleString("de-DE", { maximumFractionDigits: 3 })} contentStyle={{ borderRadius: 12, border: "1px solid #e8edf3", boxShadow: "0 8px 24px #17243b12" }} /><Legend />
-          {[...chart.pointNames].map(([key, name], index) => <Bar key={key} dataKey={key} name={name} fill={colors[index % colors.length]} radius={[3, 3, 0, 0]} maxBarSize={42} />)}
-        </BarChart></ResponsiveContainer></div> : <div className="chart-placeholder"><Activity size={31} /><span>{chartMode === "monthly" ? "Keine Monatswerte für das gewählte Jahr." : "Noch keine Energie-Messwerte in diesem Zeitraum."}</span></div>}
+        {loading ? <div className="chart-placeholder">Messwerte werden geladen…</div> : <>
+          {chartHasValues && activeChartPointEntry ? <div className="chart-wrap"><ResponsiveContainer width="100%" height="100%"><BarChart data={chart.data} margin={{ top: 10, right: 12, bottom: 4, left: 0 }}>
+            <CartesianGrid stroke="#edf0f5" vertical={false} /><XAxis dataKey="label" tick={{ fill: "#8995a8", fontSize: 12 }} tickLine={false} axisLine={false} minTickGap={35} /><YAxis tick={{ fill: "#8995a8", fontSize: 12 }} tickLine={false} axisLine={false} width={48} />
+            <Tooltip formatter={(value) => value === null || value === undefined ? "—" : Number(value).toLocaleString("de-DE", { maximumFractionDigits: 3 })} contentStyle={{ borderRadius: 12, border: "1px solid #e8edf3", boxShadow: "0 8px 24px #17243b12" }} />
+            <Bar dataKey={activeChartPointEntry[0]} name={activeChartPointEntry[1]} fill={activeChartColor} radius={[3, 3, 0, 0]} maxBarSize={42} />
+          </BarChart></ResponsiveContainer></div> : <div className="chart-placeholder"><Activity size={31} /><span>{chartMode === "monthly" ? "Keine Monatswerte für das gewählte Jahr." : "Noch keine Energie-Messwerte in diesem Zeitraum."}</span></div>}
+          {chartPointEntries.length > 0 && <div className="chart-legend" role="tablist" aria-label="Messwert für das Diagramm auswählen">
+            {chartPointEntries.map(([key, name], index) => {
+              const active = key === activeChartPointKey;
+              return <button type="button" role="tab" aria-selected={active} key={key}
+                className={`chart-legend-item ${active ? "active" : ""}`}
+                onClick={() => setSelectedChartPointKey(key)}>
+                <span className="chart-legend-dot" style={{ backgroundColor: colors[index % colors.length] }} />
+                <span>{name}</span>
+              </button>;
+            })}
+          </div>}
+        </>}
       </div>
       <div className="panel readings-panel">
         <div className="panel-heading"><div><h2>Letzte Messwerte</h2><p>Die zuletzt erfassten Werte je Zählerpunkt</p></div><span className="count-pill">{latestByPoint.length} Messpunkte</span></div>
