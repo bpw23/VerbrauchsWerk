@@ -312,59 +312,25 @@ function SearchableRenterSelect({ items, value, onChange }) {
   </div>;
 }
 
-function isEnergyReading(reading) {
-  return ["kwh", "kvarh"].includes(reading.unit?.toLowerCase()) || /energie|verbrauch/i.test(reading.point);
+function formatShortDate(isoDate) {
+  const [, month, day] = isoDate.split("-");
+  return `${day}.${month}.`;
 }
 
-function localDayKey(date) {
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
-}
-
-function buildDailyChart(readings) {
+function buildDailyChart(points) {
   const pointNames = new Map();
-  const grouped = new Map();
-  for (const reading of readings) {
-    if (!isEnergyReading(reading)) continue;
-    const key = String(reading.point_id);
-    pointNames.set(key, `${reading.device} · ${reading.point} (${reading.unit || "Wert"})`);
-    if (!grouped.has(key)) grouped.set(key, []);
-    grouped.get(key).push(reading);
-  }
-
-  const data = [];
-  const rowsByDay = new Map();
-  const today = new Date();
-  for (let offset = 29; offset >= 0; offset -= 1) {
-    const date = new Date(today.getFullYear(), today.getMonth(), today.getDate() - offset);
-    const row = { label: date.toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit" }) };
-    data.push(row);
-    rowsByDay.set(localDayKey(date), row);
-  }
-
-  for (const [key, pointReadings] of grouped) {
-    pointReadings.sort((left, right) => new Date(left.timestamp) - new Date(right.timestamp));
-    const readingsByDay = new Map();
-    for (const reading of pointReadings) {
-      const day = localDayKey(new Date(reading.timestamp));
-      if (!readingsByDay.has(day)) readingsByDay.set(day, []);
-      readingsByDay.get(day).push({ time: new Date(reading.timestamp), value: Number(reading.value) });
-    }
-    for (const [day, dayReadings] of readingsByDay) {
-      const row = rowsByDay.get(day);
-      if (!row) continue;
-      const first = dayReadings[0];
-      const last = dayReadings[dayReadings.length - 1];
-      const previous = pointReadings.filter((reading) => new Date(reading.timestamp) < first.time).pop();
-      let value = null;
-      if (previous) value = last.value - Number(previous.value);
-      else if (dayReadings.length > 1) value = last.value - first.value;
-      if (value !== null && value < 0) value = last.value;
-      row[key] = value;
+  const rowsByDate = new Map();
+  for (const point of points) {
+    const key = String(point.point_id);
+    pointNames.set(key, `${point.device} · ${point.point} (${point.unit || "Wert"})`);
+    for (const entry of point.values || []) {
+      if (!rowsByDate.has(entry.date)) {
+        rowsByDate.set(entry.date, { date: entry.date, label: formatShortDate(entry.date) });
+      }
+      rowsByDate.get(entry.date)[key] = entry.value;
     }
   }
-  for (const row of data) {
-    for (const key of grouped.keys()) if (!(key in row)) row[key] = null;
-  }
+  const data = [...rowsByDate.values()].sort((left, right) => left.date.localeCompare(right.date));
   return { data, pointNames };
 }
 
@@ -386,6 +352,7 @@ function Dashboard({ onError }) {
   const [selectedObjectKey, setSelectedObjectKey] = useState("all");
   const [readings, setReadings] = useState([]);
   const [meters, setMeters] = useState([]);
+  const [daily, setDaily] = useState([]);
   const [monthly, setMonthly] = useState([]);
   const [chartMode, setChartMode] = useState("daily");
   const [year, setYear] = useState(String(new Date().getFullYear()));
@@ -437,6 +404,7 @@ function Dashboard({ onError }) {
     if (!scope) {
       setReadings([]);
       setMeters([]);
+      setDaily([]);
       setMonthly([]);
       setLoading(false);
       return;
@@ -447,17 +415,20 @@ function Dashboard({ onError }) {
       const since = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
       const readingQuery = new URLSearchParams({ ...scope, since, limit: "3000" });
       const meterQuery = new URLSearchParams(scope);
+      const dailyQuery = new URLSearchParams({ ...scope, days: "30" });
       const monthlyRequest = validYear
         ? api(`/consumption/monthly?${new URLSearchParams({ ...scope, year: String(numericYear) })}`)
         : Promise.resolve({ months: [] });
-      const [nextReadings, nextMeters, monthlyResult] = await Promise.all([
+      const [nextReadings, nextMeters, dailyResult, monthlyResult] = await Promise.all([
         api(`/readings?${readingQuery}`),
         api(`/meters?${meterQuery}`),
+        api(`/consumption/daily?${dailyQuery}`),
         monthlyRequest,
       ]);
       if (requestId !== requestSequence.current) return;
       setReadings(nextReadings);
       setMeters(nextMeters);
+      setDaily(dailyResult.points || []);
       setMonthly(monthlyResult.months || []);
     } catch (reason) {
       if (requestId === requestSequence.current) onError(reason.message);
@@ -476,7 +447,8 @@ function Dashboard({ onError }) {
     return [...latest.values()];
   }, [filteredReadings]);
 
-  const dailyChart = useMemo(() => buildDailyChart(filteredReadings), [filteredReadings]);
+  const filteredDailyPoints = useMemo(() => meterFilter === "all" ? daily : daily.filter((point) => String(point.device_id) === meterFilter), [daily, meterFilter]);
+  const dailyChart = useMemo(() => buildDailyChart(filteredDailyPoints), [filteredDailyPoints]);
 
   const monthlyPoints = useMemo(() => {
     const points = new Map();

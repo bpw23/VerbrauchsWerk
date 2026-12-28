@@ -201,3 +201,38 @@ Repository gespeichert.
 
 © 2026 by B. Prins-Wißgott. Siehe [`license.md`](license.md).
 Nachfolgende Beiträge und Änderungen sind von der ursprünglichen Urheberschaft zu unterscheiden und diese ist in der Anwendung zu nennen.
+
+## ToDo
+#### 2FA verpflichtend folgendermaßen integrieren:
+  - QR-Code zur Einrichtung
+  - Unterstützung aller gängigen Authenticator-Apps
+  - Wiederherstellung nur durch Admin
+  - wenn benutzer noch kein 2fa, dann auffoderung bei erstmaligem login mit username/pwd
+  - 
+
+#### Diagramme ziegen immer letzte 3 Tage an, was falsch ist
+
+#### Web API Json lesen
+```
+{
+  "StatusSNS": {
+    "Time": "2026-12-27T22:57:51",
+    "WAERME": {
+      "Zählernummer": 0,
+      "Energie": 0,
+      "Volumen": 0,
+      "Leistung": 0,
+      "Max. Leistung": 0,
+      "Volumenstrom": 0,
+      "Max. Volumenstrom": 0,
+      "Vorlauftemperatur": 0,
+      "Rücklauftemperatur": 0,
+      "Temperaturdifferenz": 0,
+      "Betriebsdauer": 0,
+      "Letzter Stichtag EnergieStichtag Energie": 0,
+      "Letzter Stichtag VolumenStichtag Volumen": 0
+    }
+  }
+}
+```
+

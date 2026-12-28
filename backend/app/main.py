@@ -1911,6 +1911,111 @@ def list_meter_values(
     return [_reading_payload(row) for row in rows]
 
 
+def _energy_point_filter():
+    return or_(
+        func.lower(func.trim(MeasurementPoint.unit)).in_(["kwh", "kvarh"]),
+        MeasurementPoint.name.ilike("%energie%"),
+        MeasurementPoint.name.ilike("%verbrauch%"),
+        MeasurementPoint.name.ilike("%energy%"),
+    )
+
+
+@app.get("/api/consumption/daily")
+def daily_consumption(
+    days: int = Query(default=30, ge=1, le=366),
+    rental_object_id: int | None = None,
+    renter_id: int | None = None,
+    tenant_id: int | None = None,
+    device_id: int | None = None,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    today = datetime.now(timezone.utc).date()
+    start_day = today - timedelta(days=days - 1)
+    start_dt = datetime.combine(start_day, datetime.min.time(), tzinfo=timezone.utc)
+    end_dt = datetime.combine(today + timedelta(days=1), datetime.min.time(), tzinfo=timezone.utc)
+
+    query = _readings_query(user).where(
+        Reading.timestamp >= _db_datetime(start_dt, db),
+        Reading.timestamp < _db_datetime(end_dt, db),
+        _energy_point_filter(),
+    )
+    if tenant_id is not None:
+        query = query.where(Tenant.id == tenant_id)
+    if rental_object_id is not None:
+        query = query.where(RentalObject.id == rental_object_id)
+    if renter_id is not None:
+        query = query.where(RentalObject.renter_id == renter_id)
+    if device_id is not None:
+        query = query.where(Device.id == device_id)
+    rows = db.execute(query.order_by(Reading.timestamp.asc())).all()
+
+    grouped = {}
+    for reading, point, device, _site, _tenant, _rental_object, _renter in rows:
+        group = grouped.setdefault(point.id, {
+            "point": point,
+            "device": device,
+            "by_day": {},
+        })
+        day_key = _utc(reading.timestamp).date()
+        group["by_day"].setdefault(day_key, []).append(reading.value)
+
+    previous_by_point = {}
+    if grouped:
+        point_ids = list(grouped.keys())
+        previous_query = (
+            select(Reading.point_id, Reading.timestamp, Reading.value)
+            .where(
+                Reading.point_id.in_(point_ids),
+                Reading.timestamp < _db_datetime(start_dt, db),
+            )
+            .order_by(Reading.point_id.asc(), Reading.timestamp.desc(), Reading.id.desc())
+        )
+        for point_id, _ts, value in db.execute(previous_query).all():
+            if point_id not in previous_by_point:
+                previous_by_point[point_id] = value
+
+    day_list = [start_day + timedelta(days=offset) for offset in range(days)]
+    points = []
+    for group in sorted(grouped.values(), key=lambda g: (g["device"].name, g["point"].name)):
+        point = group["point"]
+        device = group["device"]
+        previous_value = previous_by_point.get(point.id)
+        values = []
+        for day in day_list:
+            day_readings = group["by_day"].get(day)
+            if not day_readings:
+                values.append({"date": day.isoformat(), "value": None, "reset": False})
+                continue
+            last_value = day_readings[-1]
+            value = None
+            reset = False
+            if previous_value is not None:
+                value = last_value - previous_value
+            elif len(day_readings) > 1:
+                value = last_value - day_readings[0]
+            if value is not None and value < 0:
+                value = last_value
+                reset = True
+            previous_value = last_value
+            values.append({"date": day.isoformat(), "value": value, "reset": reset})
+        points.append({
+            "point_id": point.id,
+            "device_id": device.id,
+            "device": device.name,
+            "point": point.name,
+            "unit": point.unit,
+            "values": values,
+        })
+
+    return {
+        "days": days,
+        "start_date": start_day.isoformat(),
+        "end_date": today.isoformat(),
+        "points": points,
+    }
+
+
 @app.get("/api/consumption/monthly")
 def monthly_consumption(
     year: int = Query(..., ge=2000, le=2100),
@@ -1924,12 +2029,7 @@ def monthly_consumption(
     end = datetime(year + 1, 1, 1, tzinfo=timezone.utc)
     query = _readings_query(user).where(
         Reading.timestamp < _db_datetime(end, db),
-        or_(
-            func.lower(func.trim(MeasurementPoint.unit)).in_(["kwh", "kvarh"]),
-            MeasurementPoint.name.ilike("%energie%"),
-            MeasurementPoint.name.ilike("%verbrauch%"),
-            MeasurementPoint.name.ilike("%energy%"),
-        ),
+        _energy_point_filter(),
     )
     if tenant_id is not None:
         query = query.where(Tenant.id == tenant_id)
@@ -2537,10 +2637,10 @@ def create_invoice_pdf(
         db, user, renter, data.year, data.month,
     )
     if data.invoice_type == "monthly":
-        title = f"Energieabrechnung {MONTH_NAMES[data.month - 1]} {data.year}"
+        title = f"Verbrauchsabrechnung {MONTH_NAMES[data.month - 1]} {data.year}"
         period_suffix = f"{data.year}-{data.month:02d}"
     else:
-        title = f"Energieabrechnung {data.year}"
+        title = f"Verbrauchsabrechnung {data.year}"
         period_suffix = f"{data.year}-jahr"
     settings = _invoice_settings(db)
     created_at = utc_now()
@@ -2714,8 +2814,8 @@ def _send_invoice_email(db: Session, item: Invoice) -> dict:
     try:
         send_email(
             renter.email,
-            f"Energieabrechnung {period}{item.year}",
-            f"Guten Tag {renter.first_name} {renter.last_name},\n\nanbei erhalten Sie Ihre Energieabrechnung.\n\n{_email_signature(settings)}",
+            f"Verbrauchsabrechnung {period}{item.year}",
+            f"Guten Tag {renter.first_name} {renter.last_name},\n\nanbei erhalten Sie Ihre Verbrauchsabrechnung.\n\n{_email_signature(settings)}",
             from_email=settings.issuer_email or settings.admin_email or None,
             attachments=((item.filename, bytes(item.pdf_content), "application/pdf"),),
             config=settings,
