@@ -183,6 +183,17 @@ def build_invoice_pdf(data: dict) -> bytes:
             story.append(Paragraph(f"<b>{_text(object_name)}</b>", object_style))
             if data.get("period_label"):
                 story.append(Paragraph(f"<b>Mietzeitraum:</b> {_text(data['period_label'])}", small))
+            details = (data.get("rental_object_details") or {}).get(object_name) or {}
+            area = details.get("heated_area_sqm")
+            heating_type = (details.get("heating_type") or "").strip()
+            if area is not None:
+                area_text = f"{float(area):,.2f}".replace(",", "X").replace(".", ",").replace("X", ".").rstrip("0").rstrip(",") + " m²"
+            else:
+                area_text = "—"
+            story.append(Paragraph(
+                f"<b>Beheizte Fläche:</b> {_text(area_text)} &nbsp;&nbsp;&nbsp; <b>Heizart:</b> {_text(heating_type or '—')}",
+                small,
+            ))
         elif data.get("period_label"):
             story.append(Paragraph(f"<b>Zeitraum:</b> {_text(data['period_label'])}", small))
         story.append(Spacer(1, 2 * mm))

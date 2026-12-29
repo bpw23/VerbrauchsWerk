@@ -500,7 +500,7 @@ export function SettingsManagement({ onError, onReset }) {
         <label className="field-label">Gültigkeit des Login-Tokens (Minuten)
           <input required type="number" min={5} max={43200} disabled={loading} value={loginSettings.token_expire_minutes}
             onChange={(event) => setLoginSettings((current) => ({ ...current, token_expire_minutes: event.target.value }))} />
-          <span className="field-help">5 bis 43.200 Minuten ({(Number(loginSettings.token_expire_minutes || 0) / 60).toLocaleString("de-DE", { maximumFractionDigits: 1 })} Stunden). Gilt für alle neuen Anmeldungen.</span>
+          <span className="field-help">5 bis 43.200 Minuten (jetzt {(Number(loginSettings.token_expire_minutes || 0) / 60).toLocaleString("de-DE", { maximumFractionDigits: 1 })} Stunden). Gilt für alle neuen Anmeldungen.</span>
         </label>
       </div>
       <p className="field-help">Zwei-Faktor-Authentifizierung (2FA) wird in einer zukünftigen Version ebenfalls hier konfiguriert.</p>

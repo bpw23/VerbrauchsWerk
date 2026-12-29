@@ -215,6 +215,7 @@ class RentalObjectInput(BaseModel):
     floor: str = Field(default="", max_length=80)
     level: str = Field(default="", max_length=80)
     heated_area_sqm: float | None = Field(default=None, gt=0, le=100000, allow_inf_nan=False)
+    heating_type: str = Field(default="", max_length=80)
     renter_id: int | None = Field(default=None, gt=0)
     sites: list[SiteInput] = Field(default_factory=list)
 
@@ -317,6 +318,7 @@ class RentalObjectCreateInput(BaseModel):
     floor: str = Field(default="", max_length=80)
     level: str = Field(default="", max_length=80)
     heated_area_sqm: float | None = Field(default=None, gt=0, le=100000, allow_inf_nan=False)
+    heating_type: str = Field(default="", max_length=80)
     renter_id: int | None = Field(default=None, gt=0)
     meter_ids: list[int] | None = Field(default=None)
 

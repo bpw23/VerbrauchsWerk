@@ -174,6 +174,7 @@ def _configuration(db: Session) -> dict:
             "floor": item.floor,
             "level": item.level,
             "heated_area_sqm": item.heated_area_sqm,
+            "heating_type": item.heating_type,
             "renter_id": item.renter_id,
             "sites": [{
                 "id": site.id,
@@ -1004,6 +1005,7 @@ def _rental_object_payload(item: RentalObject) -> dict:
         "floor": item.floor,
         "level": item.level,
         "heated_area_sqm": item.heated_area_sqm,
+        "heating_type": item.heating_type,
         "renter_id": item.renter_id,
         "renter": f"{item.renter.first_name} {item.renter.last_name}" if item.renter else None,
         "meter_ids": [device.id for site in item.sites for device in site.devices],
@@ -2812,6 +2814,13 @@ def create_invoice_pdf(
             "city": renter.city,
         },
         "rental_objects": [item.name for item in objects],
+        "rental_object_details": {
+            item.name: {
+                "heated_area_sqm": item.heated_area_sqm,
+                "heating_type": item.heating_type,
+            }
+            for item in objects
+        },
         "period_label": f"{period_start.strftime('%d.%m.%Y')} – {period_end.strftime('%d.%m.%Y')}",
         "header_text": data.header_text,
         "footer_text": data.footer_text,

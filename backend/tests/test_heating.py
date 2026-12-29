@@ -68,19 +68,33 @@ SAMPLE_HEIZSPIEGEL_HTML = """
 def test_rental_object_heated_area_sqm(db):
     admin = _make_admin(db)
     created = create_rental_object(
-        RentalObjectCreateInput(name="Wohnung A", location="Berlin", street="Musterstr. 1", heated_area_sqm=85.5),
+        RentalObjectCreateInput(
+            name="Wohnung A",
+            location="Berlin",
+            street="Musterstr. 1",
+            heated_area_sqm=85.5,
+            heating_type="Wärmepumpe",
+        ),
         _admin=admin,
         db=db,
     )
     assert created["heated_area_sqm"] == 85.5
+    assert created["heating_type"] == "Wärmepumpe"
 
     updated = update_rental_object(
         created["id"],
-        RentalObjectCreateInput(name="Wohnung A", location="Berlin", street="Musterstr. 1", heated_area_sqm=92.0),
+        RentalObjectCreateInput(
+            name="Wohnung A",
+            location="Berlin",
+            street="Musterstr. 1",
+            heated_area_sqm=92.0,
+            heating_type="Pellets",
+        ),
         _admin=admin,
         db=db,
     )
     assert updated["heated_area_sqm"] == 92.0
+    assert updated["heating_type"] == "Pellets"
 
 
 def test_parse_dwd_csv_station_and_average():

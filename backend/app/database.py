@@ -84,8 +84,11 @@ def initialize_database() -> None:
             rental_object_columns = {
                 row[1] for row in connection.exec_driver_sql("PRAGMA table_info(rental_objects)")
             }
-            if rental_object_columns and "heated_area_sqm" not in rental_object_columns:
-                connection.exec_driver_sql("ALTER TABLE rental_objects ADD COLUMN heated_area_sqm FLOAT")
+            if rental_object_columns:
+                if "heated_area_sqm" not in rental_object_columns:
+                    connection.exec_driver_sql("ALTER TABLE rental_objects ADD COLUMN heated_area_sqm FLOAT")
+                if "heating_type" not in rental_object_columns:
+                    connection.exec_driver_sql("ALTER TABLE rental_objects ADD COLUMN heating_type VARCHAR(80) NOT NULL DEFAULT ''")
 
 
 if DATABASE_URL.startswith("sqlite"):

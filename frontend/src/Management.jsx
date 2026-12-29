@@ -24,11 +24,25 @@ const emptyRenter = {
   password: "",
 };
 
+const heatingTypeOptions = [
+  "Wärmepumpe",
+  "Erdgas",
+  "Heizöl",
+  "Pellets",
+  "Fernwärme",
+  "Holz / Scheitholz",
+  "Flüssiggas",
+  "Nachtspeicher / Strom",
+  "Solarthermie",
+  "Sonstige",
+];
+
 const emptyRentalObject = {
   name: "",
   location: "",
   street: "",
   heated_area_sqm: "",
+  heating_type: "",
   level: "",
   floor: "",
   renter_id: "",
@@ -279,6 +293,7 @@ export function RentalObjectManagement({ onError }) {
     setForm({
       ...item,
       heated_area_sqm: item.heated_area_sqm ?? "",
+      heating_type: item.heating_type || "",
       renter_id: item.renter_id ? String(item.renter_id) : "",
       meter_ids: item.meter_ids || [],
     });
@@ -295,6 +310,7 @@ export function RentalObjectManagement({ onError }) {
       location: form.location,
       street: form.street,
       heated_area_sqm: form.heated_area_sqm === "" || form.heated_area_sqm === null ? null : Number(form.heated_area_sqm),
+      heating_type: form.heating_type || "",
       level: form.level,
       floor: form.floor,
       renter_id: form.renter_id ? Number(form.renter_id) : null,
@@ -343,6 +359,10 @@ export function RentalObjectManagement({ onError }) {
           <label className="field-label">Ort<input maxLength={120} value={form.location} onChange={(event) => update("location", event.target.value)} /></label>
           <label className="field-label">Straße<input maxLength={255} value={form.street} onChange={(event) => update("street", event.target.value)} /></label>
           <label className="field-label">Beheizte Fläche (m²)<input type="number" min="0.01" max="100000" step="0.01" placeholder="z. B. 85,5" value={form.heated_area_sqm} onChange={(event) => update("heated_area_sqm", event.target.value)} /></label>
+          <label className="field-label">Heizart (optional)<select value={form.heating_type} onChange={(event) => update("heating_type", event.target.value)}>
+            <option value="">Keine Angabe</option>
+            {heatingTypeOptions.map((option) => <option value={option} key={option}>{option}</option>)}
+          </select></label>
           <label className="field-label">Flur<input maxLength={80} value={form.level} onChange={(event) => update("level", event.target.value)} /></label>
           <label className="field-label">Etage<input maxLength={80} value={form.floor} onChange={(event) => update("floor", event.target.value)} /></label>
           <label className="field-label">Mieter<select value={form.renter_id} onChange={(event) => update("renter_id", event.target.value)}>
@@ -363,8 +383,8 @@ export function RentalObjectManagement({ onError }) {
         <div className="panel-heading"><div><h2>Vorhandene Mietobjekte</h2><p>Mieter und Zähler werden direkt dem Objekt zugeordnet.</p></div><div className="heading-actions"><span className="count-pill">{items.length}</span><button type="button" className="button button-primary" onClick={openCreate}><Plus size={21} /> Neues Mietobjekt</button></div></div>
         {loading ? <div className="table-empty">Mietobjekte werden geladen…</div> : <div className="management-list">
           {items.map((item) => <div className="management-row" key={item.id}>
-            <div><strong>{item.name}</strong><span>{item.renter || "Kein Mieter zugeordnet"}  ·  {[item.location, item.street].filter(Boolean).join(", ") || "Adresse nicht angegeben"}{item.heated_area_sqm ? `  ·  ${Number(item.heated_area_sqm).toLocaleString("de-DE", { maximumFractionDigits: 2 })} m²` : ""}</span>
-              <span><b>Flur:</b> {item.level || "—"}  ·  <b>Etage:</b> {item.floor || "—"}</span>
+            <div><strong>{item.name}</strong><span>{item.renter || "Kein Mieter zugeordnet"}<strong className="meta-separator">{"\u00A0\u00A0\u00A0·\u00A0\u00A0\u00A0"}</strong>{[item.location, item.street].filter(Boolean).join(", ") || "Adresse nicht angegeben"}{item.heated_area_sqm ? <><strong className="meta-separator">{"\u00A0\u00A0\u00A0·\u00A0\u00A0\u00A0"}</strong>{Number(item.heated_area_sqm).toLocaleString("de-DE", { maximumFractionDigits: 2 })} m²</> : null}{item.heating_type ? <><strong className="meta-separator">{"\u00A0\u00A0\u00A0·\u00A0\u00A0\u00A0"}</strong>{item.heating_type}</> : null}</span>
+              <span><b>Flur:</b> {item.level || "—"}<strong className="meta-separator">{"\u00A0\u00A0\u00A0·\u00A0\u00A0\u00A0"}</strong><b>Etage:</b> {item.floor || "—"}</span>
               <span><b>Zähler:</b> {item.meter_ids?.map((id) => {
                 const meter = meters.find((entry) => entry.id === id);
                 return meter ? `${meter.name}  ·  Nr. ${meter.meter_number || "—"} · ${meter.kind}` : null;

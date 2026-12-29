@@ -31,6 +31,10 @@ DEFAULT_HEIZSPIEGEL_ROWS = [
     {"energy_source": "Fernwärme", "area_class": "100 – 250 m²", "low": 65, "medium": 120, "high": 175, "very_high": 176},
     {"energy_source": "Fernwärme", "area_class": "251 – 500 m²", "low": 60, "medium": 115, "high": 165, "very_high": 166},
     {"energy_source": "Wärmepumpe", "area_class": "100 – 250 m²", "low": 30, "medium": 55, "high": 80, "very_high": 81},
+    {"energy_source": "Pellets", "area_class": "100 – 250 m²", "low": 80, "medium": 140, "high": 205, "very_high": 206},
+    {"energy_source": "Holz / Scheitholz", "area_class": "100 – 250 m²", "low": 80, "medium": 145, "high": 210, "very_high": 211},
+    {"energy_source": "Flüssiggas", "area_class": "100 – 250 m²", "low": 75, "medium": 135, "high": 200, "very_high": 201},
+    {"energy_source": "Nachtspeicher / Strom", "area_class": "100 – 250 m²", "low": 60, "medium": 110, "high": 165, "very_high": 166},
 ]
 
 

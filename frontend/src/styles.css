@@ -472,6 +472,8 @@ td:first-child { align-items: center; color: #35465e; display: flex; gap: 8px; f
 .settings-page > .update-notice { margin-bottom: 20px; }
 .settings-form { display: flex; flex-direction: column; gap: 20px; }
 .invoice-settings-card > .panel-heading { margin-bottom: 20px; }
+.settings-stack { display: flex; flex-direction: column; gap: 18px; }
+.meta-separator { font-weight: 800; }
 .mail-settings-card > .panel-heading:first-child, .email-signature-settings-card > .panel-heading:first-child { margin-bottom: 0; }
 .invoice-text-blocks-heading { align-items: center; gap: 12px; }
 .invoice-settings-actions { margin-top: 0; }
