@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { ChevronDown, ExternalLink, Flame, Plus, RefreshCw, Trash2 } from "lucide-react";
+import { ChevronDown, ExternalLink, Flame, HelpCircle, Info, Plus, RefreshCw, Trash2 } from "lucide-react";
 import { api, dateTime } from "./api.js";
 import { Notice } from "./Management.jsx";
 
@@ -35,6 +35,23 @@ function toNullableNumber(value) {
 }
 
 const HEIZSPIEGEL_URL = "https://www.co2online.de/energie-sparen/heizspiegel/heizspiegel-nach-gebaeudebaujahr/";
+
+const DEFAULT_HEIZSPIEGEL_ROWS = [
+  { energy_source: "Erdgas", area_class: "80 – 150 m²", low: "65", medium: "127", high: "220", very_high: "221" },
+  { energy_source: "Erdgas", area_class: "100 – 250 m²", low: "75", medium: "135", high: "200", very_high: "201" },
+  { energy_source: "Erdgas", area_class: "251 – 500 m²", low: "75", medium: "130", high: "185", very_high: "186" },
+  { energy_source: "Erdgas", area_class: "501 – 1.000 m²", low: "70", medium: "125", high: "175", very_high: "176" },
+  { energy_source: "Erdgas", area_class: "über 1.000 m²", low: "65", medium: "120", high: "165", very_high: "166" },
+  { energy_source: "Heizöl", area_class: "100 – 250 m²", low: "80", medium: "140", high: "205", very_high: "206" },
+  { energy_source: "Heizöl", area_class: "251 – 500 m²", low: "75", medium: "135", high: "195", very_high: "196" },
+  { energy_source: "Fernwärme", area_class: "100 – 250 m²", low: "65", medium: "120", high: "175", very_high: "176" },
+  { energy_source: "Fernwärme", area_class: "251 – 500 m²", low: "60", medium: "115", high: "165", very_high: "166" },
+  { energy_source: "Wärmepumpe", area_class: "100 – 250 m²", low: "30", medium: "55", high: "80", very_high: "81" },
+  { energy_source: "Pellets", area_class: "100 – 250 m²", low: "80", medium: "140", high: "205", very_high: "206" },
+  { energy_source: "Holz / Scheitholz", area_class: "100 – 250 m²", low: "80", medium: "145", high: "210", very_high: "211" },
+  { energy_source: "Flüssiggas", area_class: "100 – 250 m²", low: "75", medium: "135", high: "200", very_high: "201" },
+  { energy_source: "Nachtspeicher / Strom", area_class: "100 – 250 m²", low: "60", medium: "110", high: "165", very_high: "166" },
+];
 
 function DwdStationSelect({ stations, value, stationName, loading, disabled, onChange }) {
   const options = [
@@ -102,7 +119,7 @@ function DwdStationSelect({ stations, value, stationName, loading, disabled, onC
       </button>
     </div>
     {open && <div className="searchable-dropdown" role="listbox" onMouseDown={(event) => event.preventDefault()}>
-      {filtered.slice(0, 80).map((item, idx) => <button type="button" role="option" aria-selected={item.id === value}
+      {filtered.map((item, idx) => <button type="button" role="option" aria-selected={item.id === value}
         className={`searchable-option ${idx === activeIndex ? "active" : ""}`} key={item.id || "__avg__"} onClick={() => choose(item)}>
         <span>{item.name}</span>{item.id && <small>ID: {item.id}</small>}
       </button>)}
@@ -258,6 +275,17 @@ export function HeatingSettings({ onError }) {
     }));
   }
 
+  function addMissingDefaults() {
+    setHeizspiegel((current) => {
+      const existing = new Set(current.rows.map((row) => `${row.energy_source.trim().toLowerCase()}|${row.area_class.trim().toLowerCase()}`));
+      const additions = DEFAULT_HEIZSPIEGEL_ROWS.filter(
+        (row) => !existing.has(`${row.energy_source.toLowerCase()}|${row.area_class.toLowerCase()}`)
+      );
+      if (!additions.length) return current;
+      return { ...current, rows: [...current.rows, ...additions] };
+    });
+  }
+
   function removeRow(index) {
     setHeizspiegel((current) => ({
       ...current,
@@ -325,23 +353,13 @@ export function HeatingSettings({ onError }) {
         </div>
         <Flame size={23} />
       </div>
-      <div className="form-grid settings-card-fields">
-        <label className="field-label">Jahr
-          <input required type="number" min={2010} max={2100} disabled={loading} value={dwd.year}
-            onChange={(event) => setDwd((current) => ({ ...current, year: event.target.value }))} />
-        </label>
-        <DwdStationSelect
-          stations={stations}
-          value={dwd.station_id}
-          stationName={dwd.station_name}
-          loading={stationsLoading}
-          disabled={loading}
-          onChange={(stationId, stationName) => setDwd((current) => ({ ...current, station_id: stationId, station_name: stationName }))}
-        />
-      </div>
       <div className="table-scroll mt-4">
         <table>
-          <thead><tr><th>Monat</th><th>Gradtage (K·d)</th><th>Heiztage</th></tr></thead>
+          <thead><tr>
+            <th>Monat</th>
+            <th><span className="th-with-help">Gradtage (K·d)<span className="help-icon" title="Monatsgradtage nach VDI 3807: Summe der Differenzen zwischen 20 °C Raumtemperatur und dem Tagesmittel der Außentemperatur an allen Heiztagen (< 15 °C). Einheit: Kelvin × Tag (K·d)." aria-label="Hilfe zu Gradtage"><HelpCircle size={14} /></span></span></th>
+            <th><span className="th-with-help">Heiztage<span className="help-icon" title="Anzahl der Tage im Monat, an denen das Tagesmittel der Außentemperatur unter der Heizgrenztemperatur von 15 °C lag." aria-label="Hilfe zu Heiztage"><HelpCircle size={14} /></span></span></th>
+          </tr></thead>
           <tbody>
             {dwd.months.map((entry, idx) => <tr key={entry.month}>
               <td>{monthNames[idx]}</td>
@@ -357,6 +375,20 @@ export function HeatingSettings({ onError }) {
             </tr>
           </tbody>
         </table>
+      </div>
+      <div className="form-grid settings-card-fields mt-4">
+        <label className="field-label">Jahr
+          <input required type="number" min={2010} max={2100} disabled={loading} value={dwd.year}
+            onChange={(event) => setDwd((current) => ({ ...current, year: event.target.value }))} />
+        </label>
+        <DwdStationSelect
+          stations={stations}
+          value={dwd.station_id}
+          stationName={dwd.station_name}
+          loading={stationsLoading}
+          disabled={loading}
+          onChange={(stationId, stationName) => setDwd((current) => ({ ...current, station_id: stationId, station_name: stationName }))}
+        />
       </div>
       <p className="field-help">
         {dwd.updated_at ? `Zuletzt aktualisiert: ${dateTime(dwd.updated_at)} · ` : ""}
@@ -381,9 +413,21 @@ export function HeatingSettings({ onError }) {
           <h2>Bundesweiter Heizspiegel</h2>
           <p>Jährliche Vergleichswerte (kWh/m²a) z. B. von co2online.de.</p>
         </div>
-        <button type="button" className="button button-secondary" onClick={addRow}><Plus size={18} /> Zeile hinzufügen</button>
+        <div className="heading-actions">
+          <button type="button" className="button button-secondary" onClick={addMissingDefaults}>Standard-Energieträger ergänzen</button>
+          <button type="button" className="button button-secondary" onClick={addRow}><Plus size={18} /> Zeile hinzufügen</button>
+        </div>
       </div>
-      <div className="form-grid settings-card-fields">
+      <div className="info-card">
+        <Info size={20} />
+        <div>
+          Die offiziellen Werte finden sich in den PDFs unter{" "}
+          <a href={HEIZSPIEGEL_URL} target="_blank" rel="noreferrer">
+            <strong>Heizspiegel nach Gebäudebaujahr | co2online</strong> <ExternalLink size={14} />
+          </a>.
+        </div>
+      </div>
+      <div className="form-grid settings-card-fields mt-4">
         <label className="field-label">Abrechnungsjahr
           <input required type="number" min={2000} max={2100} disabled={loading} value={heizspiegel.year}
             onChange={(event) => setHeizspiegel((current) => ({ ...current, year: event.target.value }))} />
@@ -391,10 +435,6 @@ export function HeatingSettings({ onError }) {
         <label className="field-label">Ausgabe / Bezeichnung
           <input maxLength={120} disabled={loading} placeholder="z. B. Heizspiegel 2026" value={heizspiegel.edition}
             onChange={(event) => setHeizspiegel((current) => ({ ...current, edition: event.target.value }))} />
-        </label>
-        <label className="field-label form-span-2">Quell-URL
-          <input type="url" maxLength={500} disabled={loading} value={heizspiegel.source_url}
-            onChange={(event) => setHeizspiegel((current) => ({ ...current, source_url: event.target.value }))} />
         </label>
       </div>
       <div className="table-scroll mt-4">
@@ -424,11 +464,7 @@ export function HeatingSettings({ onError }) {
         </table>
       </div>
       <p className="field-help">
-        {heizspiegel.updated_at ? `Zuletzt aktualisiert: ${dateTime(heizspiegel.updated_at)} · ` : ""}
-        Die offiziellen Werte finden sich in den PDFs unter{" "}
-        <a href={HEIZSPIEGEL_URL} target="_blank" rel="noreferrer">
-          Heizspiegel nach Gebäudebaujahr | co2online <ExternalLink size={13} />
-        </a>.
+        {heizspiegel.updated_at ? `Zuletzt aktualisiert: ${dateTime(heizspiegel.updated_at)}` : "Richtwerte können angepasst und gespeichert werden."}
       </p>
       <div className="form-actions">
         <button type="submit" className="button button-primary" disabled={loading || spiegelBusy}>

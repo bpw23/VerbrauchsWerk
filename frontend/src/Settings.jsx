@@ -525,14 +525,14 @@ export function SettingsManagement({ onError, onReset }) {
       <div className="form-actions"><button type="button" className="button button-danger" disabled={resetBusy} onClick={resetDatabase}><Trash2 size={21} />{resetBusy ? "Datenbank wird gelöscht…" : "Datenbank löschen"}</button></div>
     </section>}
     {updateConfirmOpen && <Modal title="Softwareupdate durchführen?" onClose={() => setUpdateConfirmOpen(false)} wide>
-      <p>Version {updateInfo?.latest_version} wird installiert. Wählen Sie die Optionen für dieses Update.</p>
+      <p>Update auf Version {updateInfo?.latest_version}.</p>
       <div className="update-options">
+        <strong>Wählen Sie die Optionen für dieses Update.</strong>
         <label className="checkbox-field"><input type="checkbox" checked={updateCreateBackups} onChange={(event) => setUpdateCreateBackups(event.target.checked)} /> Sicherungskopien von Anwendung und Datenbank erstellen</label>
         <label className="checkbox-field"><input type="checkbox" checked={updatePackages} onChange={(event) => setUpdatePackages(event.target.checked)} /> Python- und npm-Abhängigkeiten aktualisieren</label>
       </div>
       <div className="notice notice-error update-risk-note">Bei größeren Versionssprüngen kann die Anwendung anschließend nicht mehr korrekt laufen. Prüfen Sie deshalb die Release Notes und erstellen Sie eine eigene Sicherungskopie.</div>
-      <div className="release-notes-preview"><strong>Release Notes</strong><pre>{updateInfo?.release_notes || "Für dieses Release sind keine Release Notes hinterlegt."}</pre></div>
-      <a href={updateInfo?.url} target="_blank" rel="noreferrer">Release Notes auf GitHub öffnen<ExternalLink size={15} /></a>
+      <div className="release-notes-preview"><div className="release-notes-header"><strong>Release Notes</strong><a href={updateInfo?.url} target="_blank" rel="noreferrer" aria-label="Release Notes auf GitHub öffnen" title="Release Notes auf GitHub öffnen"><ExternalLink size={15} /></a></div><pre>{updateInfo?.release_notes || "Für dieses Release sind keine Release Notes hinterlegt."}</pre></div>
       <label className="checkbox-field update-confirm-check"><input type="checkbox" checked={updateConfirmed} onChange={(event) => setUpdateConfirmed(event.target.checked)} /> Ich bin sicher, dass ich das Update durchführen möchte.</label>
       <label className="checkbox-field update-confirm-check"><input type="checkbox" checked={releaseNotesRead} onChange={(event) => setReleaseNotesRead(event.target.checked)} /> Ich habe die Release Notes gelesen und akzeptiere das Risiko.</label>
       <div className="form-actions"><button type="button" className="button button-secondary" onClick={() => setUpdateConfirmOpen(false)}>Abbrechen</button><button type="button" className="button button-primary" disabled={!updateConfirmed || !releaseNotesRead} onClick={startUpdate}><RefreshCw size={19} />Update durchführen</button></div>
@@ -543,7 +543,8 @@ export function SettingsManagement({ onError, onReset }) {
       <div className="update-progress">
         <div className="update-progress-heading"><span>{updateCurrentStep}</span><strong>{updateProgress} %</strong></div>
         <div className="update-progress-track" role="progressbar" aria-label="Update-Fortschritt" aria-valuemin={0} aria-valuemax={100} aria-valuenow={updateProgress}>
-          <div className={`update-progress-bar ${updateJob?.status === "restarting" ? "restarting" : ""}`} style={{ width: `${updateProgress}%` }} />
+          <div className="update-progress-bar" style={{ width: `${updateProgress}%` }} />
+          {updateJob?.status === "restarting" && <div className="update-progress-tail" aria-hidden="true" />}
         </div>
       </div>
       {updateJob && <>

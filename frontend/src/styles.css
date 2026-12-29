@@ -416,14 +416,16 @@ td:first-child { align-items: center; color: #35465e; display: flex; gap: 8px; f
 .update-progress { margin: 18px 0; }
 .update-progress-heading { align-items: center; color: #495971; display: flex; font-size: 12px; gap: 16px; justify-content: space-between; margin-bottom: 10px; }
 .update-progress-heading strong { color: #187347; white-space: nowrap; }
-.update-progress-track { background: #e7ecf2; border-radius: 20px; height: 10px; overflow: hidden; }
+.update-progress-track { background: #e7ecf2; border-radius: 20px; height: 10px; overflow: hidden; position: relative; }
 .update-progress-bar { background: #187347; border-radius: inherit; height: 100%; transition: width .3s ease; }
-.update-progress-bar.restarting { background: linear-gradient(90deg, #187347 0%, #37a16d 50%, #187347 100%); background-size: 200% 100%; animation: update-bar-shimmer 1.6s ease-in-out infinite; }
-@keyframes update-bar-shimmer {
-  0% { background-position: 200% 0; opacity: .75; }
-  50% { opacity: 1; }
-  100% { background-position: -200% 0; opacity: .75; }
+.update-progress-tail { background: linear-gradient(90deg, #187347 0%, #5fd39a 50%, #187347 100%); background-size: 200% 100%; border-radius: 0 20px 20px 0; bottom: 0; position: absolute; right: 0; top: 0; width: 5%; animation: update-tail-slide 1.2s linear infinite; }
+@keyframes update-tail-slide {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
 }
+.release-notes-header { align-items: center; display: inline-flex; gap: 6px; margin-bottom: 6px; }
+.release-notes-header a { align-items: center; color: #495971; display: inline-flex; }
+.release-notes-header a:hover { color: #187347; }
 .update-log-button { margin-bottom: 14px; }
 .update-notice a, .update-settings a { color: inherit; font-weight: 700; }
 .danger-zone .panel-heading { margin-bottom: 12px; }
@@ -473,7 +475,10 @@ td:first-child { align-items: center; color: #35465e; display: flex; gap: 8px; f
 .settings-form { display: flex; flex-direction: column; gap: 20px; }
 .invoice-settings-card > .panel-heading { margin-bottom: 20px; }
 .settings-stack { display: flex; flex-direction: column; gap: 18px; }
-.meta-separator { font-weight: 800; }
+.meta-separator { display: inline; font-weight: 800; padding: 0 10px; }
+.th-with-help { align-items: center; display: inline-flex; gap: 5px; }
+.help-icon { align-items: center; color: #8a96a7; cursor: help; display: inline-flex; }
+.help-icon:hover { color: #187347; }
 .mail-settings-card > .panel-heading:first-child, .email-signature-settings-card > .panel-heading:first-child { margin-bottom: 0; }
 .invoice-text-blocks-heading { align-items: center; gap: 12px; }
 .invoice-settings-actions { margin-top: 0; }
