@@ -443,10 +443,10 @@ export function HeatingSettings({ onError }) {
             <tr>
               <th>Energieträger</th>
               <th>Gebäudefläche</th>
-              <th>Niedrig (kWh/m²)</th>
-              <th>Mittel (kWh/m²)</th>
-              <th>Erhöht (kWh/m²)</th>
-              <th>Zu hoch (kWh/m²)</th>
+              <th>Niedrig (kWh/(m²·a))</th>
+              <th>Mittel (kWh/(m²·a))</th>
+              <th>Erhöht (kWh/(m²·a))</th>
+              <th>Zu hoch (kWh/(m²·a))</th>
               <th />
             </tr>
           </thead>

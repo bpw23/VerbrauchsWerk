@@ -71,7 +71,7 @@ if [[ ! -d "$APP_DIR/backend" || ! -d "$APP_DIR/frontend" || ! -f "$DB_PATH" ]];
   exit 1
 fi
 
-progress 5 "Update wird vorbereitet"
+progress 5 "Update wird vorbereitet..."
 if [[ "$CREATE_BACKUP" == true ]]; then
   progress 10 "Sicherungskopien werden erstellt"
   BACKUP_DIR="/var/lib/mieterstrom/backups"
@@ -103,16 +103,16 @@ finally:
 PY
   then
     rm -f "$DB_BACKUP"
-    box_err "Database backup failed. Update aborted."
+    box_err "Database backup failed. Update aborted!"
     exit 1
   fi
   box "Backups created: $APP_BACKUP and $DB_BACKUP"
 else
-  progress 10 "Sicherungskopien werden übersprungen"
+  progress 10 "Sicherungskopien werden übersprungen..."
   box "Backups will not be created."
 fi
 
-progress 20 "Quellcode wird geladen"
+progress 20 "Quellcode wird von github heruntergeladen..."
 if git -C "$SCRIPT_DIR/.." rev-parse --is-inside-work-tree >/dev/null 2>&1; then
   REPO_DIR="$(git -C "$SCRIPT_DIR/.." rev-parse --show-toplevel)"
 elif git -C "$APP_DIR" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
@@ -154,7 +154,7 @@ else
   box "Python dependencies will not be updated."
 fi
 
-progress 40 "Anwendungsdateien werden kopiert"
+progress 40 "Anwendungsdateien werden kopiert..."
 # Copy only versioned app files from the fetched commit, without touching the worktree.
 git -C "$REPO_DIR" archive FETCH_HEAD backend frontend config deploy | tar -x -C "$APP_DIR"
 if git -C "$REPO_DIR" cat-file -e FETCH_HEAD:version.txt 2>/dev/null; then
@@ -164,19 +164,19 @@ install -d "$APP_DIR/config"
 chown -R root:root "$APP_DIR/backend" "$APP_DIR/frontend" "$APP_DIR/config" "$APP_DIR/deploy"
 
 if [[ "$PACKAGE_MODE" == "full" ]]; then
-  progress 50 "Python-Abhängigkeiten werden aktualisiert"
+  progress 50 "Python-Abhängigkeiten werden aktualisiert... (Längere Dauer möglich)"
   umask 0022
   "$APP_DIR/venv/bin/pip" install --upgrade -r "$APP_DIR/backend/requirements.txt"
   chmod -R a+rX "$APP_DIR/venv"
 else
-  progress 50 "Python-Abhängigkeiten werden übersprungen"
+  progress 50 "Python-Abhängigkeiten werden übersprungen..."
 fi
 
 NPM_CACHE_DIR="$(mktemp -d)"
 trap 'rm -rf "$NPM_CACHE_DIR"' EXIT
 pushd "$APP_DIR/frontend" >/dev/null
 if [[ "$PACKAGE_MODE" == "full" ]]; then
-  progress 60 "npm-Abhängigkeiten werden aktualisiert"
+  progress 60 "npm-Abhängigkeiten werden aktualisiert... (Längere Dauer möglich)"
   HOME="$NPM_CACHE_DIR" npm_config_cache="$NPM_CACHE_DIR" npm update
 else
   progress 60 "npm-Abhängigkeiten werden übersprungen"
@@ -186,18 +186,18 @@ else
   fi
   box "npm dependencies will not be updated."
 fi
-progress 70 "Frontend wird erstellt"
+progress 70 "Frontend wird erstellt... (Längere Dauer möglich)"
 HOME="$NPM_CACHE_DIR" npm_config_cache="$NPM_CACHE_DIR" npm run build
 popd >/dev/null
 
-progress 80 "Frontend-Dateien werden veröffentlicht"
+progress 80 "Frontend-Dateien werden veröffentlicht..."
 rm -rf "$WEB_DIR/assets"
 cp -a "$APP_DIR/frontend/dist/." "$WEB_DIR/"
 chown -R root:root "$WEB_DIR"
 # nginx runs as www-data and must not inherit the backend's restrictive umask.
 chmod -R a+rX "$WEB_DIR"
 
-progress 90 "Backend-Dienst wird neu gestartet"
+progress 90 "Backend-Dienst wird neu gestartet... (Längere Dauer möglich)"
 box "Restarting backend service mieterstrom ..."
 if ! systemctl restart mieterstrom; then
   box_err "ERROR: The backend service could not be restarted. Please check 'systemctl status mieterstrom'."
@@ -209,7 +209,7 @@ if ! systemctl is-active --quiet mieterstrom; then
 fi
 box "Service mieterstrom: restarted and active."
 
-progress 95 "nginx wird neu gestartet"
+progress 95 "nginx wird neu gestartet..."
 box "Restarting nginx ..."
 if ! systemctl restart nginx; then
   box_err "ERROR: nginx could not be restarted. Please check 'systemctl status nginx'."
