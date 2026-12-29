@@ -37,7 +37,7 @@ from .web_api import poll_web_api_device, read_web_api_values
 from .updater import UpdateJobManager
 from .invoicing import APP_VERSION, MONTH_NAMES, build_invoice_pdf
 from .heating import (
-    fetch_dwd_degree_days, fetch_heizspiegel, get_dwd_settings, get_heizspiegel_settings,
+    fetch_dwd_degree_days, fetch_dwd_stations, fetch_heizspiegel, get_dwd_settings, get_heizspiegel_settings,
     save_dwd_settings, save_heizspiegel_settings,
 )
 from .text_blocks import DEFAULT_INVOICE_TEXT_BLOCKS
@@ -2379,6 +2379,17 @@ def get_heating_settings_endpoint(
         "dwd": get_dwd_settings(db),
         "heizspiegel": get_heizspiegel_settings(db),
     }
+
+
+@app.get("/api/settings/heating/dwd/stations")
+def list_dwd_stations_endpoint(
+    year: int | None = Query(default=None, ge=2010, le=2100),
+    _admin: User = Depends(require_admin),
+):
+    try:
+        return {"stations": fetch_dwd_stations(year=year)}
+    except ValueError as exc:
+        raise HTTPException(status_code=502, detail=str(exc))
 
 
 @app.put("/api/settings/heating/dwd")

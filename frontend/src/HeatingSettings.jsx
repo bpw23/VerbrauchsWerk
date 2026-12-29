@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Download, ExternalLink, Flame, Plus, RefreshCw, Trash2 } from "lucide-react";
+import { ChevronDown, ExternalLink, Flame, Plus, RefreshCw, Trash2 } from "lucide-react";
 import { api, dateTime } from "./api.js";
 import { Notice } from "./Management.jsx";
 
@@ -34,6 +34,84 @@ function toNullableNumber(value) {
   return Number.isFinite(num) ? num : null;
 }
 
+const HEIZSPIEGEL_URL = "https://www.co2online.de/energie-sparen/heizspiegel/heizspiegel-nach-gebaeudebaujahr/";
+
+function DwdStationSelect({ stations, value, stationName, loading, disabled, onChange }) {
+  const options = [
+    { id: "", name: "Durchschnitt aller Stationen" },
+    ...stations,
+  ];
+  const matched = options.find((item) => item.id === value);
+  const displayLabel = value
+    ? (matched ? `${matched.name} (${matched.id})` : `${stationName || "Station"} (${value})`)
+    : options[0].name;
+  const [query, setQuery] = useState(displayLabel);
+  const [open, setOpen] = useState(false);
+  const [activeIndex, setActiveIndex] = useState(0);
+
+  useEffect(() => { setQuery(displayLabel); }, [displayLabel]);
+
+  const normalizedQuery = query.trim().toLocaleLowerCase("de");
+  const filtered = options.filter((item) =>
+    `${item.name} ${item.id}`.toLocaleLowerCase("de").includes(normalizedQuery)
+  );
+
+  function choose(item) {
+    onChange(item.id, item.id ? item.name : "");
+    setQuery(item.id ? `${item.name} (${item.id})` : item.name);
+    setOpen(false);
+  }
+
+  function handleKeyDown(event) {
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault();
+      setOpen(true);
+      setActiveIndex((current) => {
+        const direction = event.key === "ArrowDown" ? 1 : -1;
+        return Math.max(0, Math.min(filtered.length - 1, current + direction));
+      });
+    } else if (event.key === "Enter" && open && filtered[activeIndex]) {
+      event.preventDefault();
+      choose(filtered[activeIndex]);
+    } else if (event.key === "Escape") {
+      setOpen(false);
+      setQuery(displayLabel);
+    }
+  }
+
+  return <div className="field-label compact-label searchable-select">
+    <span>DWD-Station (optional)</span>
+    <div className="searchable-input-wrap">
+      <input
+        aria-label="DWD-Station suchen"
+        role="combobox"
+        aria-autocomplete="list"
+        aria-expanded={open}
+        disabled={disabled}
+        placeholder={loading ? "Stationen werden geladen…" : "Station oder ID suchen…"}
+        value={query}
+        onFocus={() => { setOpen(true); setQuery(""); setActiveIndex(0); }}
+        onChange={(event) => { setQuery(event.target.value); setOpen(true); setActiveIndex(0); }}
+        onBlur={() => { setOpen(false); setQuery(displayLabel); }}
+        onKeyDown={handleKeyDown}
+      />
+      <button type="button" className="searchable-select-toggle" tabIndex={-1} aria-label="Stationsauswahl öffnen" disabled={disabled}
+        onMouseDown={(event) => event.preventDefault()}
+        onClick={() => { setQuery(""); setOpen((current) => !current); setActiveIndex(0); }}>
+        <ChevronDown size={21} />
+      </button>
+    </div>
+    {open && <div className="searchable-dropdown" role="listbox" onMouseDown={(event) => event.preventDefault()}>
+      {filtered.slice(0, 80).map((item, idx) => <button type="button" role="option" aria-selected={item.id === value}
+        className={`searchable-option ${idx === activeIndex ? "active" : ""}`} key={item.id || "__avg__"} onClick={() => choose(item)}>
+        <span>{item.name}</span>{item.id && <small>ID: {item.id}</small>}
+      </button>)}
+      {!filtered.length && <div className="searchable-empty">{loading ? "Stationen werden geladen…" : "Keine Station gefunden."}</div>}
+    </div>}
+    <span className="field-help">{loading ? "Stationsliste wird vom DWD geladen…" : stationName ? `Ausgewählt: ${stationName}` : "Leer / Standard: bundesweiter Monatsdurchschnitt."}</span>
+  </div>;
+}
+
 export function HeatingSettings({ onError }) {
   const [dwd, setDwd] = useState({
     year: new Date().getFullYear(),
@@ -50,13 +128,14 @@ export function HeatingSettings({ onError }) {
     updated_at: null,
     rows: [],
   });
+  const [stations, setStations] = useState([]);
+  const [stationsLoading, setStationsLoading] = useState(true);
   const [loading, setLoading] = useState(true);
   const [dwdBusy, setDwdBusy] = useState(false);
   const [dwdFetchBusy, setDwdFetchBusy] = useState(false);
   const [dwdNotice, setDwdNotice] = useState("");
   const [dwdNoticeKind, setDwdNoticeKind] = useState("error");
   const [spiegelBusy, setSpiegelBusy] = useState(false);
-  const [spiegelFetchBusy, setSpiegelFetchBusy] = useState(false);
   const [spiegelNotice, setSpiegelNotice] = useState("");
   const [spiegelNoticeKind, setSpiegelNoticeKind] = useState("error");
 
@@ -86,6 +165,22 @@ export function HeatingSettings({ onError }) {
   }, [onError]);
 
   useEffect(() => { load(); }, [load]);
+
+  useEffect(() => {
+    let active = true;
+    setStationsLoading(true);
+    api(`/settings/heating/dwd/stations?year=${encodeURIComponent(dwd.year || new Date().getFullYear())}`)
+      .then((result) => {
+        if (active) setStations(result.stations || []);
+      })
+      .catch(() => {
+        if (active) setStations([]);
+      })
+      .finally(() => {
+        if (active) setStationsLoading(false);
+      });
+    return () => { active = false; };
+  }, []);
 
   function updateDwdMonth(monthIndex, field, value) {
     setDwd((current) => ({
@@ -212,35 +307,6 @@ export function HeatingSettings({ onError }) {
     }
   }
 
-  async function fetchHeizspiegel() {
-    setSpiegelFetchBusy(true);
-    setSpiegelNotice("");
-    try {
-      const saved = await api("/settings/heating/heizspiegel/fetch", {
-        method: "POST",
-        body: JSON.stringify({ source_url: heizspiegel.source_url }),
-      });
-      setHeizspiegel({
-        ...saved,
-        rows: (saved.rows || []).map((row) => ({
-          energy_source: row.energy_source || "",
-          area_class: row.area_class || "",
-          low: row.low ?? "",
-          medium: row.medium ?? "",
-          high: row.high ?? "",
-          very_high: row.very_high ?? "",
-        })),
-      });
-      setSpiegelNoticeKind("success");
-      setSpiegelNotice(`Heizspiegel wurde aktualisiert (${saved.rows?.length || 0} Zeilen geladen).`);
-    } catch (reason) {
-      setSpiegelNoticeKind("error");
-      setSpiegelNotice(reason.message);
-    } finally {
-      setSpiegelFetchBusy(false);
-    }
-  }
-
   const totalDegreeDays = dwd.months.reduce((sum, entry) => {
     const val = toNullableNumber(entry.degree_days);
     return val !== null ? sum + val : sum;
@@ -264,11 +330,14 @@ export function HeatingSettings({ onError }) {
           <input required type="number" min={2010} max={2100} disabled={loading} value={dwd.year}
             onChange={(event) => setDwd((current) => ({ ...current, year: event.target.value }))} />
         </label>
-        <label className="field-label">DWD-Stations-ID (optional)
-          <input maxLength={32} disabled={loading} placeholder="leer = Durchschnitt aller Stationen" value={dwd.station_id}
-            onChange={(event) => setDwd((current) => ({ ...current, station_id: event.target.value }))} />
-          <span className="field-help">{dwd.station_name ? `Zuletzt geladen: ${dwd.station_name}` : "Leer lassen für bundesweiten Monatsdurchschnitt."}</span>
-        </label>
+        <DwdStationSelect
+          stations={stations}
+          value={dwd.station_id}
+          stationName={dwd.station_name}
+          loading={stationsLoading}
+          disabled={loading}
+          onChange={(stationId, stationName) => setDwd((current) => ({ ...current, station_id: stationId, station_name: stationName }))}
+        />
       </div>
       <div className="table-scroll mt-4">
         <table>
@@ -297,10 +366,10 @@ export function HeatingSettings({ onError }) {
       </p>
       <div className="form-actions">
         <button type="button" className="button button-secondary" disabled={loading || dwdFetchBusy} onClick={fetchDwd}>
-          <Download size={18} className={dwdFetchBusy ? "animate-spin" : ""} />{dwdFetchBusy ? "Lädt vom DWD…" : "Von DWD laden"}
+          <RefreshCw size={18} className={dwdFetchBusy ? "animate-spin" : ""} />{dwdFetchBusy ? "Lädt vom DWD…" : "Von DWD laden"}
         </button>
         <button type="submit" className="button button-primary" disabled={loading || dwdBusy}>
-          <RefreshCw size={18} className={dwdBusy ? "animate-spin" : ""} />{dwdBusy ? "Speichern…" : "Gradtagszahlen speichern"}
+          {dwdBusy ? "Speichern…" : "Gradtagszahlen speichern"}
         </button>
       </div>
       <Notice text={dwdNotice} kind={dwdNoticeKind} />
@@ -356,14 +425,12 @@ export function HeatingSettings({ onError }) {
       </div>
       <p className="field-help">
         {heizspiegel.updated_at ? `Zuletzt aktualisiert: ${dateTime(heizspiegel.updated_at)} · ` : ""}
-        <a href={heizspiegel.source_url || "https://www.co2online.de/"} target="_blank" rel="noreferrer">
-          Quelle öffnen <ExternalLink size={13} />
-        </a>
+        Die offiziellen Werte finden sich in den PDFs unter{" "}
+        <a href={HEIZSPIEGEL_URL} target="_blank" rel="noreferrer">
+          Heizspiegel nach Gebäudebaujahr | co2online <ExternalLink size={13} />
+        </a>.
       </p>
       <div className="form-actions">
-        <button type="button" className="button button-secondary" disabled={loading || spiegelFetchBusy} onClick={fetchHeizspiegel}>
-          <RefreshCw size={18} className={spiegelFetchBusy ? "animate-spin" : ""} />{spiegelFetchBusy ? "Aktualisiere…" : "Von Quelle aktualisieren"}
-        </button>
         <button type="submit" className="button button-primary" disabled={loading || spiegelBusy}>
           {spiegelBusy ? "Speichern…" : "Heizspiegel speichern"}
         </button>

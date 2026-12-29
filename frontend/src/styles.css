@@ -418,6 +418,12 @@ td:first-child { align-items: center; color: #35465e; display: flex; gap: 8px; f
 .update-progress-heading strong { color: #187347; white-space: nowrap; }
 .update-progress-track { background: #e7ecf2; border-radius: 20px; height: 10px; overflow: hidden; }
 .update-progress-bar { background: #187347; border-radius: inherit; height: 100%; transition: width .3s ease; }
+.update-progress-bar.restarting { background: linear-gradient(90deg, #187347 0%, #37a16d 50%, #187347 100%); background-size: 200% 100%; animation: update-bar-shimmer 1.6s ease-in-out infinite; }
+@keyframes update-bar-shimmer {
+  0% { background-position: 200% 0; opacity: .75; }
+  50% { opacity: 1; }
+  100% { background-position: -200% 0; opacity: .75; }
+}
 .update-log-button { margin-bottom: 14px; }
 .update-notice a, .update-settings a { color: inherit; font-weight: 700; }
 .danger-zone .panel-heading { margin-bottom: 12px; }

@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 os.environ.setdefault("SECRET_KEY", "test-secret-key-with-at-least-32-characters")
 
 from app.database import Base
-from app.heating import parse_dwd_csv, parse_heizspiegel_html
+from app.heating import parse_dwd_csv, parse_dwd_stations, parse_heizspiegel_html
 from app.main import (
     create_rental_object,
     fetch_dwd_settings_endpoint,
@@ -84,6 +84,12 @@ def test_rental_object_heated_area_sqm(db):
 
 
 def test_parse_dwd_csv_station_and_average():
+    stations = parse_dwd_stations(SAMPLE_DWD_CSV)
+    assert stations == [
+        {"id": "00433", "name": "Berlin-Tempelhof"},
+        {"id": "01270", "name": "Erfurt-Weimar"},
+    ]
+
     deg, heat, name = parse_dwd_csv(SAMPLE_DWD_CSV, station_id="433")
     assert deg == 520.4
     assert heat == 31.0

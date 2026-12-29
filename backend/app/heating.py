@@ -14,7 +14,7 @@ DWD_BASE_URL = (
     "derived_germany/techn/monthly/heating_degreedays/hdd_3807/"
 )
 HEIZSPIEGEL_DEFAULT_URL = (
-    "https://www.co2online.de/energie-sparen/heizenergie-sparen/heizkosten/heizspiegel-fuer-deutschland/"
+    "https://www.co2online.de/energie-sparen/heizspiegel/heizspiegel-nach-gebaeudebaujahr/"
 )
 DWD_METADATA_KEY = "heating:dwd_degree_days"
 HEIZSPIEGEL_METADATA_KEY = "heating:heizspiegel"
@@ -229,6 +229,45 @@ def parse_dwd_csv(csv_text: str, station_id: str = "") -> tuple[float | None, fl
     avg_heat = round(sum(heating_values) / len(heating_values), 2) if heating_values else None
     label = matched_name if target else "Durchschnitt aller DWD-Stationen"
     return avg_deg, avg_heat, label
+
+
+def parse_dwd_stations(csv_text: str) -> list[dict]:
+    """Extract sorted unique DWD stations from a monthly VDI 3807 CSV file."""
+    stations: dict[str, str] = {}
+    for line in csv_text.splitlines():
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#") or stripped.startswith("id;"):
+            continue
+        parts = [part.strip() for part in stripped.split(";")]
+        if len(parts) < 4:
+            continue
+        station_id = parts[0].strip()
+        station_name = parts[3].strip()
+        if station_id and station_name:
+            stations[station_id] = station_name
+    return [
+        {"id": station_id, "name": name}
+        for station_id, name in sorted(stations.items(), key=lambda item: (item[1].casefold(), item[0]))
+    ]
+
+
+def fetch_dwd_stations(year: int | None = None) -> list[dict]:
+    """Load the available DWD station list from the most recent monthly CSV file."""
+    target_year = year or datetime.now(timezone.utc).year
+    candidates = [target_year, target_year - 1]
+    for candidate_year in candidates:
+        for month in range(12, 0, -1):
+            filename = f"gradtage_{candidate_year}{month:02d}.csv"
+            for folder in ("recent", "historical"):
+                url = f"{DWD_BASE_URL}{folder}/{filename}"
+                try:
+                    csv_text = _http_get_text(url, timeout=15)
+                except Exception:
+                    continue
+                stations = parse_dwd_stations(csv_text)
+                if stations:
+                    return stations
+    raise ValueError("Die DWD-Stationsliste konnte derzeit nicht geladen werden.")
 
 
 def fetch_dwd_degree_days(year: int, station_id: str = "") -> dict:

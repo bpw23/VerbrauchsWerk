@@ -543,7 +543,7 @@ export function SettingsManagement({ onError, onReset }) {
       <div className="update-progress">
         <div className="update-progress-heading"><span>{updateCurrentStep}</span><strong>{updateProgress} %</strong></div>
         <div className="update-progress-track" role="progressbar" aria-label="Update-Fortschritt" aria-valuemin={0} aria-valuemax={100} aria-valuenow={updateProgress}>
-          <div className="update-progress-bar" style={{ width: `${updateProgress}%` }} />
+          <div className={`update-progress-bar ${updateJob?.status === "restarting" ? "restarting" : ""}`} style={{ width: `${updateProgress}%` }} />
         </div>
       </div>
       {updateJob && <>
