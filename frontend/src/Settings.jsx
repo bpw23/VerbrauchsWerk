@@ -36,12 +36,12 @@ const databaseLabels = {
 
 const settingsSections = [
   { id: "invoices", label: "Abrechnungen" },
-  { id: "mail", label: "E-Mail & SMTP" },
-  { id: "database", label: "Datenbank" },
-  { id: "update", label: "Softwareupdate" },
   { id: "heating", label: "Heizberechnungen" },
+  { id: "mail", label: "E-Mail & SMTP" },
   { id: "login", label: "Login" },
+  { id: "database", label: "Datenbank" },
   { id: "logging", label: "Logging" },
+  { id: "update", label: "Softwareupdate" },
   { id: "danger", label: "Datenbank löschen" },
 ];
 

@@ -363,11 +363,11 @@ export function RentalObjectManagement({ onError }) {
         <div className="panel-heading"><div><h2>Vorhandene Mietobjekte</h2><p>Mieter und Zähler werden direkt dem Objekt zugeordnet.</p></div><div className="heading-actions"><span className="count-pill">{items.length}</span><button type="button" className="button button-primary" onClick={openCreate}><Plus size={21} /> Neues Mietobjekt</button></div></div>
         {loading ? <div className="table-empty">Mietobjekte werden geladen…</div> : <div className="management-list">
           {items.map((item) => <div className="management-row" key={item.id}>
-            <div><strong>{item.name}</strong><span>{item.renter || "Kein Mieter zugeordnet"} · {[item.location, item.street].filter(Boolean).join(", ") || "Adresse nicht angegeben"}{item.heated_area_sqm ? ` · ${Number(item.heated_area_sqm).toLocaleString("de-DE", { maximumFractionDigits: 2 })} m²` : ""}</span>
-              <span>Flur: {item.level || "—"} · Etage: {item.floor || "—"}</span>
-              <span>Zähler: {item.meter_ids?.map((id) => {
+            <div><strong>{item.name}</strong><span>{item.renter || "Kein Mieter zugeordnet"}  ·  {[item.location, item.street].filter(Boolean).join(", ") || "Adresse nicht angegeben"}{item.heated_area_sqm ? `  ·  ${Number(item.heated_area_sqm).toLocaleString("de-DE", { maximumFractionDigits: 2 })} m²` : ""}</span>
+              <span><b>Flur:</b> {item.level || "—"}  ·  <b>Etage:</b> {item.floor || "—"}</span>
+              <span><b>Zähler:</b> {item.meter_ids?.map((id) => {
                 const meter = meters.find((entry) => entry.id === id);
-                return meter ? `${meter.name} · Nr. ${meter.meter_number || "—"} · ${meter.kind}` : null;
+                return meter ? `${meter.name}  ·  Nr. ${meter.meter_number || "—"} · ${meter.kind}` : null;
               }).filter(Boolean).join("; ") || "—"}</span></div>
             <div className="row-actions"><button type="button" className="icon-button" aria-label="Bearbeiten" title="Bearbeiten" onClick={() => edit(item)}><Pencil size={21} /></button>
               <button type="button" className="icon-button danger-button" aria-label="Löschen" title="Löschen" onClick={() => remove(item)}><Trash2 size={21} /></button></div>
