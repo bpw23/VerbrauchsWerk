@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { CheckCircle2, Database, Download, ExternalLink, FileText, Info, Mail, Plus, RefreshCw, Send, Settings2, Trash2 } from "lucide-react";
+import { CheckCircle2, Database, Download, ExternalLink, FileText, Info, KeyRound, Mail, Plus, RefreshCw, Send, Settings2, Trash2 } from "lucide-react";
 import { api, dateTime, downloadApiFile } from "./api.js";
 import { Modal, Notice, PageHeading } from "./Management.jsx";
 
@@ -38,6 +38,7 @@ const settingsSections = [
   { id: "mail", label: "E-Mail & SMTP" },
   { id: "database", label: "Datenbank" },
   { id: "update", label: "Softwareupdate" },
+  { id: "login", label: "Login" },
   { id: "logging", label: "Logging" },
   { id: "danger", label: "Datenbank löschen" },
 ];
@@ -52,6 +53,7 @@ export function SettingsManagement({ onError, onReset }) {
   const [selectedTextBlockIndex, setSelectedTextBlockIndex] = useState(-1);
   const [database, setDatabase] = useState({ counts: {}, size_bytes: 0, last_download: null });
   const [loggingSettings, setLoggingSettings] = useState({ exclude_modbus_no_response: true });
+  const [loginSettings, setLoginSettings] = useState({ token_expire_minutes: 720 });
   const [updateInfo, setUpdateInfo] = useState(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -73,6 +75,9 @@ export function SettingsManagement({ onError, onReset }) {
   const [loggingBusy, setLoggingBusy] = useState(false);
   const [loggingNotice, setLoggingNotice] = useState("");
   const [loggingNoticeKind, setLoggingNoticeKind] = useState("error");
+  const [loginBusy, setLoginBusy] = useState(false);
+  const [loginNotice, setLoginNotice] = useState("");
+  const [loginNoticeKind, setLoginNoticeKind] = useState("error");
   const [emailNotice, setEmailNotice] = useState("");
   const [emailNoticeKind, setEmailNoticeKind] = useState("error");
   const [smtpHelpOpen, setSmtpHelpOpen] = useState(false);
@@ -80,8 +85,8 @@ export function SettingsManagement({ onError, onReset }) {
 
   const load = useCallback(async () => {
     try {
-      const [settingsResult, databaseResult, updateResult, loggingResult] = await Promise.all([
-        api("/invoice-settings"), api("/settings/database"), api("/settings/update"), api("/settings/logging"),
+      const [settingsResult, databaseResult, updateResult, loggingResult, loginResult] = await Promise.all([
+        api("/invoice-settings"), api("/settings/database"), api("/settings/update"), api("/settings/logging"), api("/settings/login"),
       ]);
       const nextSettings = { ...emptySettings, ...settingsResult };
       setSettings(nextSettings);
@@ -89,6 +94,7 @@ export function SettingsManagement({ onError, onReset }) {
       setDatabase(databaseResult);
       setUpdateInfo(updateResult);
       setLoggingSettings({ exclude_modbus_no_response: true, ...loggingResult });
+      setLoginSettings({ token_expire_minutes: 720, ...loginResult });
     } catch (reason) {
       onError(reason.message);
     } finally {
@@ -192,6 +198,26 @@ export function SettingsManagement({ onError, onReset }) {
       setNotice(reason.message);
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function saveLoginSettings(event) {
+    event.preventDefault();
+    setLoginBusy(true);
+    setLoginNotice("");
+    try {
+      const saved = await api("/settings/login", {
+        method: "PUT",
+        body: JSON.stringify({ token_expire_minutes: Number(loginSettings.token_expire_minutes) }),
+      });
+      setLoginSettings({ token_expire_minutes: 720, ...saved });
+      setLoginNoticeKind("success");
+      setLoginNotice("Die Login-Einstellungen wurden gespeichert. Neue Anmeldungen nutzen die aktualisierte Gültigkeit.");
+    } catch (reason) {
+      setLoginNoticeKind("error");
+      setLoginNotice(reason.message);
+    } finally {
+      setLoginBusy(false);
     }
   }
 
@@ -465,6 +491,19 @@ export function SettingsManagement({ onError, onReset }) {
           ? <div className="update-status update-status-available"><Download size={22} /><div><strong>Update verfügbar</strong><p>Version {updateInfo.latest_version} kann mit vorheriger Sicherung installiert werden.</p></div><div className="update-status-actions"><a className="button button-secondary" href={updateInfo.url} target="_blank" rel="noreferrer">Release Notes<ExternalLink size={16} /></a><button type="button" className="button button-primary" disabled={updateBusy} onClick={() => ["running", "restarting"].includes(updateJob?.status) ? setUpdateModalOpen(true) : openUpdateConfirmation()}><RefreshCw size={18} className={["running", "restarting"].includes(updateJob?.status) ? "animate-spin" : ""} />{["running", "restarting"].includes(updateJob?.status) ? "Update läuft…" : "Update durchführen"}</button></div></div>
           : <div className="update-status update-status-current"><CheckCircle2 size={22} /><div><strong>{updateInfo ? "Sie verwenden die neueste Version." : "Update-Status wird geladen…"}</strong><p>{updateInfo ? "Es ist keine neue Version auf GitHub verfügbar." : "Die Versionen werden von GitHub abgerufen."}</p></div></div>}
     </section>}
+    {activeSection === "login" && <form className="panel login-settings" onSubmit={saveLoginSettings}>
+      <div className="panel-heading"><div><h2>Login</h2><p>Gültigkeit der Anmeldung und künftige Sicherheitsoptionen.</p></div><KeyRound size={23} /></div>
+      <div className="form-grid settings-card-fields">
+        <label className="field-label">Gültigkeit des Login-Tokens (Minuten)
+          <input required type="number" min={5} max={43200} disabled={loading} value={loginSettings.token_expire_minutes}
+            onChange={(event) => setLoginSettings((current) => ({ ...current, token_expire_minutes: event.target.value }))} />
+          <span className="field-help">5 bis 43.200 Minuten ({(Number(loginSettings.token_expire_minutes || 0) / 60).toLocaleString("de-DE", { maximumFractionDigits: 1 })} Stunden). Gilt für alle neuen Anmeldungen.</span>
+        </label>
+      </div>
+      <p className="field-help">Zwei-Faktor-Authentifizierung (2FA) wird in einer zukünftigen Version ebenfalls hier konfiguriert.</p>
+      <div className="form-actions"><button type="submit" className="button button-primary" disabled={loading || loginBusy}>{loginBusy ? "Speichern…" : "Login-Einstellungen speichern"}</button></div>
+      <Notice text={loginNotice} kind={loginNoticeKind} />
+    </form>}
     {activeSection === "logging" && <form className="panel logging-settings" onSubmit={saveLoggingSettings}>
       <div className="panel-heading"><div><h2>Logging</h2><p>Meldungen filtern, die im Logging nicht angezeigt werden sollen.</p></div><FileText size={23} /></div>
       <label className="checkbox-field">

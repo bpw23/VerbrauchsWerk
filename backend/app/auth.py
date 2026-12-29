@@ -8,7 +8,7 @@ from pwdlib import PasswordHash
 from sqlalchemy.orm import Session
 
 from .database import SessionLocal
-from .models import User
+from .models import AppMetadata, User
 
 
 SECRET_KEY = os.getenv("SECRET_KEY", "")
@@ -17,6 +17,9 @@ if len(SECRET_KEY) < 32:
 
 ALGORITHM = "HS256"
 TOKEN_MINUTES = int(os.getenv("TOKEN_EXPIRE_MINUTES", "720"))
+MIN_TOKEN_MINUTES = 5
+MAX_TOKEN_MINUTES = 43200
+LOGIN_TOKEN_MINUTES_KEY = "auth:token_expire_minutes"
 password_hash = PasswordHash.recommended()
 bearer = HTTPBearer(auto_error=False)
 
@@ -48,8 +51,35 @@ def user_is_locked(user: User, now: datetime | None = None) -> bool:
     return locked_until > (now or datetime.now(timezone.utc))
 
 
-def create_access_token(user: User) -> str:
-    expires = datetime.now(timezone.utc) + timedelta(minutes=TOKEN_MINUTES)
+def get_token_expire_minutes(db: Session | None = None) -> int:
+    if db is not None:
+        item = db.get(AppMetadata, LOGIN_TOKEN_MINUTES_KEY)
+        if item is not None:
+            try:
+                value = int(item.value)
+            except (TypeError, ValueError):
+                pass
+            else:
+                if MIN_TOKEN_MINUTES <= value <= MAX_TOKEN_MINUTES:
+                    return value
+    return min(max(TOKEN_MINUTES, MIN_TOKEN_MINUTES), MAX_TOKEN_MINUTES)
+
+
+def update_token_expire_minutes(db: Session, minutes: int) -> int:
+    if not (MIN_TOKEN_MINUTES <= minutes <= MAX_TOKEN_MINUTES):
+        raise ValueError(f"Gültigkeit muss zwischen {MIN_TOKEN_MINUTES} und {MAX_TOKEN_MINUTES} Minuten liegen")
+    item = db.get(AppMetadata, LOGIN_TOKEN_MINUTES_KEY)
+    if item is None:
+        db.add(AppMetadata(key=LOGIN_TOKEN_MINUTES_KEY, value=str(minutes)))
+    else:
+        item.value = str(minutes)
+    db.flush()
+    return minutes
+
+
+def create_access_token(user: User, expire_minutes: int | None = None) -> str:
+    minutes = expire_minutes if expire_minutes is not None else TOKEN_MINUTES
+    expires = datetime.now(timezone.utc) + timedelta(minutes=minutes)
     return jwt.encode({"sub": str(user.id), "role": user.role, "exp": expires}, SECRET_KEY, algorithm=ALGORITHM)
 
 

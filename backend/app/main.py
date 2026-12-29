@@ -17,7 +17,10 @@ from starlette.background import BackgroundTask
 from sqlalchemy import delete, false, func, or_, select
 from sqlalchemy.orm import Session, joinedload
 
-from .auth import create_access_token, get_current_user, get_db, hash_password, require_admin, user_is_locked, verify_password
+from .auth import (
+    create_access_token, get_current_user, get_db, get_token_expire_minutes,
+    hash_password, require_admin, update_token_expire_minutes, user_is_locked, verify_password,
+)
 from .database import DATABASE_URL, SessionLocal, engine, initialize_database
 from .maintenance import _new_backup_path, _sqlite_path, backup_and_reset
 from .logstore import (
@@ -42,6 +45,7 @@ from .schemas import (
     InvoiceSettingsInput,
     JsonPathConfig,
     LoginInput,
+    LoginSettingsInput,
     LoggingSettingsInput,
     ManualReadingInput,
     ReadingUpdateInput,
@@ -798,7 +802,7 @@ def login(data: LoginInput, db: Session = Depends(get_db)):
     _log_event(db, "user", f"Login erfolgreich für {user.username}", source="auth")
     db.commit()
     return {
-        "access_token": create_access_token(user),
+        "access_token": create_access_token(user, expire_minutes=get_token_expire_minutes(db)),
         "token_type": "bearer",
         "user": _auth_user_payload(user),
     }
@@ -829,7 +833,7 @@ def setup_admin(data: AdminSetupInput, db: Session = Depends(get_db)):
         db.commit()
         db.refresh(user)
     return {
-        "access_token": create_access_token(user),
+        "access_token": create_access_token(user, expire_minutes=get_token_expire_minutes(db)),
         "token_type": "bearer",
         "user": _auth_user_payload(user),
     }
@@ -2334,6 +2338,26 @@ def _software_update(db: Session, force: bool = False) -> dict:
     )
     db.commit()
     return result
+
+
+@app.get("/api/settings/login")
+def get_login_settings_endpoint(
+    _admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    return {"token_expire_minutes": get_token_expire_minutes(db)}
+
+
+@app.put("/api/settings/login")
+def update_login_settings_endpoint(
+    data: LoginSettingsInput,
+    _admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    minutes = update_token_expire_minutes(db, data.token_expire_minutes)
+    _log_event(db, "user", f"Login-Token-Gültigkeit auf {minutes} Minuten geändert", source="settings")
+    db.commit()
+    return {"token_expire_minutes": minutes}
 
 
 @app.get("/api/settings/logging")

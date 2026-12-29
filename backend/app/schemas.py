@@ -351,6 +351,12 @@ class LoggingSettingsInput(BaseModel):
     exclude_modbus_no_response: bool = True
 
 
+class LoginSettingsInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    token_expire_minutes: int = Field(ge=5, le=43200)
+
+
 class SoftwareUpdateRunInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
 

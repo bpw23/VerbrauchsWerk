@@ -184,6 +184,7 @@ function App() {
   const logout = useCallback(() => {
     saveToken(null);
     setUser(null);
+    setError("");
     setPage("dashboard");
     setMenuOpen(false);
   }, []);
@@ -229,7 +230,15 @@ function App() {
         </div>
       </header>
       <section className="page-content">
-        {error && <div className="notice notice-error mb-5">{error}<button onClick={() => setError("")}><X size={20} /></button></div>}
+        {error && (error === "Anmeldung erforderlich"
+          ? <div className="notice notice-error notice-auth-required mb-5" role="alert">
+              <div className="notice-auth-content">
+                <strong>Anmeldung erforderlich</strong>
+                <span>Ihre Sitzung ist abgelaufen. Bitte melden Sie sich erneut an, um fortzufahren.</span>
+              </div>
+              <button type="button" className="button button-primary" onClick={logout}>Zum Login</button>
+            </div>
+          : <div className="notice notice-error mb-5">{error}<button onClick={() => setError("")}><X size={20} /></button></div>)}
         {page === "dashboard" && <Dashboard onError={setError} />}
         {page === "invoices" && <InvoiceManagement onError={setError} canCreate={user.role === "admin"} />}
         {page === "reading" && user.role !== "admin" && <TenantReadingManagement onError={setError} />}
