@@ -57,6 +57,7 @@ class RentalObject(Base):
     street: Mapped[str] = mapped_column(String(255), default="")
     floor: Mapped[str] = mapped_column(String(80), default="")
     level: Mapped[str] = mapped_column(String(80), default="")
+    heated_area_sqm: Mapped[float | None] = mapped_column(Float, nullable=True)
     renter_id: Mapped[int | None] = mapped_column(
         ForeignKey("renters.id", ondelete="RESTRICT"), nullable=True, index=True
     )

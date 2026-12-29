@@ -233,4 +233,62 @@ Nachfolgende Beiträge und Änderungen sind von der ursprünglichen Urheberschaf
   }
 }
 ```
+#### gesetzeskonformität erreichen
 
+Heizungsverbrauch	Monatlich	✅ Bei fernablesbaren Messgeräten
+Warmwasserverbrauch	Monatlich	✅ Bei fernablesbaren Messgeräten
+Stromverbrauch	Abhängig vom Versorgungsvertrag	⚠️ Nicht generell durch den Vermieter
+
+Rechtsgrundlagen sind insbesondere § 556 BGB, § 6a HeizkostenV, das CO₂-Kostenaufteilungsgesetz und § 45 TrinkwV.
+
+2. Monatliche Verbrauchsinformationen (besonders wichtig)
+
+Nach§ 6a Heizkostenverordnung müssen Vermieter bei installierten fernablesbaren Verbrauchserfassungsgeräten monatliche Verbrauchsinformationen bereitstellen.
+
+Welche Werte müssen enthalten sein?
+
+A. Aktueller Verbrauch
+
+Heizenergieverbrauch des letzten Monats in kWh
+Warmwasserenergieverbrauch des letzten Monats in kWh
+
+B. Verbrauchsvergleiche
+
+Vergleich mit dem Vormonat
+Vergleich mit demselben Monat des Vorjahres, soweit Daten vorhanden sind
+Vergleich mit einem normierten oder ermittelten Durchschnittsnutzer derselben Kategorie
+
+Diese Informationen müssen auf tatsächlichen Verbrauchswerten oder den Ablesewerten von Heizkostenverteilern beruhen.
+
+
+Wie müssen die Informationen bereitgestellt werden?
+
+Die Informationen müssen den Mietern monatlich mitgeteilt werden.
+
+Eine reine Speicherung in einer Verwaltungssoftware ist nicht automatisch ausreichend. Entscheidend ist, dass die Mieter die Informationen entsprechend den gesetzlichen Anforderungen erhalten.
+
+Ich würde VerbrauchsWerk in drei Bereiche aufteilen:
+
+1. Verbrauchsinformationen
+
+Monatliche automatische Erstellung
+Verbrauchsvergleiche
+Diagramme
+E-Mail-Versand an Mieter
+
+2. Jahresabrechnungen
+
+Heizkosten
+Warmwasser
+Kaltwasser
+Strom
+
+3. Dokumentation
+
+Versandhistorie
+Archivierte Abrechnungen
+Nachweis der Bereitstellung
+
+Damit könnte VerbrauchsWerk nicht nur Messwerte erfassen, sondern Vermieter bei der Erfüllung ihrer gesetzlichen Informationspflichten unterstützen.
+
+Eine wichtige Unterscheidung für deine Entwicklung: Nicht jeder erfasste Zählerwert muss monatlich an Mieter übermittelt werden. Die besondere monatliche Informationspflicht nach § 6a HeizkostenV betrifft Heizung und Warmwasser bei fernablesbarer Messtechnik. Für Kaltwasser und Haushaltsstrom gelten andere Regelungen.

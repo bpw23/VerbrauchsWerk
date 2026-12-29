@@ -28,6 +28,7 @@ const emptyRentalObject = {
   name: "",
   location: "",
   street: "",
+  heated_area_sqm: "",
   level: "",
   floor: "",
   renter_id: "",
@@ -275,7 +276,12 @@ export function RentalObjectManagement({ onError }) {
 
   function edit(item) {
     setEditingId(item.id);
-    setForm({ ...item, renter_id: item.renter_id ? String(item.renter_id) : "", meter_ids: item.meter_ids || [] });
+    setForm({
+      ...item,
+      heated_area_sqm: item.heated_area_sqm ?? "",
+      renter_id: item.renter_id ? String(item.renter_id) : "",
+      meter_ids: item.meter_ids || [],
+    });
     setNotice("");
     setFormOpen(true);
   }
@@ -288,6 +294,7 @@ export function RentalObjectManagement({ onError }) {
       name: form.name,
       location: form.location,
       street: form.street,
+      heated_area_sqm: form.heated_area_sqm === "" || form.heated_area_sqm === null ? null : Number(form.heated_area_sqm),
       level: form.level,
       floor: form.floor,
       renter_id: form.renter_id ? Number(form.renter_id) : null,
@@ -335,6 +342,7 @@ export function RentalObjectManagement({ onError }) {
           <label className="field-label form-span-2">Name<input required maxLength={160} value={form.name} onChange={(event) => update("name", event.target.value)} /></label>
           <label className="field-label">Ort<input maxLength={120} value={form.location} onChange={(event) => update("location", event.target.value)} /></label>
           <label className="field-label">Straße<input maxLength={255} value={form.street} onChange={(event) => update("street", event.target.value)} /></label>
+          <label className="field-label">Beheizte Fläche (m²)<input type="number" min="0.01" max="100000" step="0.01" placeholder="z. B. 85,5" value={form.heated_area_sqm} onChange={(event) => update("heated_area_sqm", event.target.value)} /></label>
           <label className="field-label">Flur<input maxLength={80} value={form.level} onChange={(event) => update("level", event.target.value)} /></label>
           <label className="field-label">Etage<input maxLength={80} value={form.floor} onChange={(event) => update("floor", event.target.value)} /></label>
           <label className="field-label">Mieter<select value={form.renter_id} onChange={(event) => update("renter_id", event.target.value)}>
@@ -355,7 +363,7 @@ export function RentalObjectManagement({ onError }) {
         <div className="panel-heading"><div><h2>Vorhandene Mietobjekte</h2><p>Mieter und Zähler werden direkt dem Objekt zugeordnet.</p></div><div className="heading-actions"><span className="count-pill">{items.length}</span><button type="button" className="button button-primary" onClick={openCreate}><Plus size={21} /> Neues Mietobjekt</button></div></div>
         {loading ? <div className="table-empty">Mietobjekte werden geladen…</div> : <div className="management-list">
           {items.map((item) => <div className="management-row" key={item.id}>
-            <div><strong>{item.name}</strong><span>{item.renter || "Kein Mieter zugeordnet"} · {[item.location, item.street].filter(Boolean).join(", ") || "Adresse nicht angegeben"}</span>
+            <div><strong>{item.name}</strong><span>{item.renter || "Kein Mieter zugeordnet"} · {[item.location, item.street].filter(Boolean).join(", ") || "Adresse nicht angegeben"}{item.heated_area_sqm ? ` · ${Number(item.heated_area_sqm).toLocaleString("de-DE", { maximumFractionDigits: 2 })} m²` : ""}</span>
               <span>Flur: {item.level || "—"} · Etage: {item.floor || "—"}</span>
               <span>Zähler: {item.meter_ids?.map((id) => {
                 const meter = meters.find((entry) => entry.id === id);

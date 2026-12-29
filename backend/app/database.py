@@ -81,6 +81,11 @@ def initialize_database() -> None:
             }
             if invoice_columns and "email_sent_at" not in invoice_columns:
                 connection.exec_driver_sql("ALTER TABLE invoices ADD COLUMN email_sent_at DATETIME")
+            rental_object_columns = {
+                row[1] for row in connection.exec_driver_sql("PRAGMA table_info(rental_objects)")
+            }
+            if rental_object_columns and "heated_area_sqm" not in rental_object_columns:
+                connection.exec_driver_sql("ALTER TABLE rental_objects ADD COLUMN heated_area_sqm FLOAT")
 
 
 if DATABASE_URL.startswith("sqlite"):

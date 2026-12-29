@@ -214,6 +214,7 @@ class RentalObjectInput(BaseModel):
     street: str = Field(default="", max_length=255)
     floor: str = Field(default="", max_length=80)
     level: str = Field(default="", max_length=80)
+    heated_area_sqm: float | None = Field(default=None, gt=0, le=100000, allow_inf_nan=False)
     renter_id: int | None = Field(default=None, gt=0)
     sites: list[SiteInput] = Field(default_factory=list)
 
@@ -315,6 +316,7 @@ class RentalObjectCreateInput(BaseModel):
     street: str = Field(default="", max_length=255)
     floor: str = Field(default="", max_length=80)
     level: str = Field(default="", max_length=80)
+    heated_area_sqm: float | None = Field(default=None, gt=0, le=100000, allow_inf_nan=False)
     renter_id: int | None = Field(default=None, gt=0)
     meter_ids: list[int] | None = Field(default=None)
 
@@ -355,6 +357,57 @@ class LoginSettingsInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     token_expire_minutes: int = Field(ge=5, le=43200)
+
+
+class DwdMonthInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    month: int = Field(ge=1, le=12)
+    degree_days: float | None = Field(default=None, ge=0, le=2000, allow_inf_nan=False)
+    heating_days: float | None = Field(default=None, ge=0, le=31, allow_inf_nan=False)
+
+
+class DwdSettingsInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    year: int = Field(ge=2010, le=2100)
+    station_id: str = Field(default="", max_length=32)
+    station_name: str = Field(default="", max_length=160)
+    source_url: str = Field(default="", max_length=500)
+    months: list[DwdMonthInput] = Field(default_factory=list)
+
+
+class DwdFetchInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    year: int = Field(ge=2010, le=2100)
+    station_id: str = Field(default="", max_length=32)
+
+
+class HeizspiegelRowInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    energy_source: str = Field(min_length=1, max_length=120)
+    area_class: str = Field(min_length=1, max_length=120)
+    low: float | None = Field(default=None, ge=0, le=10000, allow_inf_nan=False)
+    medium: float | None = Field(default=None, ge=0, le=10000, allow_inf_nan=False)
+    high: float | None = Field(default=None, ge=0, le=10000, allow_inf_nan=False)
+    very_high: float | None = Field(default=None, ge=0, le=10000, allow_inf_nan=False)
+
+
+class HeizspiegelSettingsInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    year: int = Field(ge=2000, le=2100)
+    edition: str = Field(default="", max_length=120)
+    source_url: str = Field(default="", max_length=500)
+    rows: list[HeizspiegelRowInput] = Field(default_factory=list)
+
+
+class HeizspiegelFetchInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    source_url: str = Field(default="", max_length=500)
 
 
 class SoftwareUpdateRunInput(BaseModel):

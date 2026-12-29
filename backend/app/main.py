@@ -36,11 +36,19 @@ from .modbus import poll_device, read_device_values
 from .web_api import poll_web_api_device, read_web_api_values
 from .updater import UpdateJobManager
 from .invoicing import APP_VERSION, MONTH_NAMES, build_invoice_pdf
+from .heating import (
+    fetch_dwd_degree_days, fetch_heizspiegel, get_dwd_settings, get_heizspiegel_settings,
+    save_dwd_settings, save_heizspiegel_settings,
+)
 from .text_blocks import DEFAULT_INVOICE_TEXT_BLOCKS
 from .schemas import (
     AdminSetupInput,
     ConfigurationInput,
     DatabaseResetInput,
+    DwdFetchInput,
+    DwdSettingsInput,
+    HeizspiegelFetchInput,
+    HeizspiegelSettingsInput,
     InvoiceGenerateInput,
     InvoiceSettingsInput,
     JsonPathConfig,
@@ -165,6 +173,7 @@ def _configuration(db: Session) -> dict:
             "street": item.street,
             "floor": item.floor,
             "level": item.level,
+            "heated_area_sqm": item.heated_area_sqm,
             "renter_id": item.renter_id,
             "sites": [{
                 "id": site.id,
@@ -994,6 +1003,7 @@ def _rental_object_payload(item: RentalObject) -> dict:
         "street": item.street,
         "floor": item.floor,
         "level": item.level,
+        "heated_area_sqm": item.heated_area_sqm,
         "renter_id": item.renter_id,
         "renter": f"{item.renter.first_name} {item.renter.last_name}" if item.renter else None,
         "meter_ids": [device.id for site in item.sites for device in site.devices],
@@ -2358,6 +2368,81 @@ def update_login_settings_endpoint(
     _log_event(db, "user", f"Login-Token-Gültigkeit auf {minutes} Minuten geändert", source="settings")
     db.commit()
     return {"token_expire_minutes": minutes}
+
+
+@app.get("/api/settings/heating")
+def get_heating_settings_endpoint(
+    _admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    return {
+        "dwd": get_dwd_settings(db),
+        "heizspiegel": get_heizspiegel_settings(db),
+    }
+
+
+@app.put("/api/settings/heating/dwd")
+def update_dwd_settings_endpoint(
+    data: DwdSettingsInput,
+    _admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    result = save_dwd_settings(db, data.model_dump())
+    _log_event(db, "user", f"DWD-Gradtagszahlen für {data.year} gespeichert", source="settings")
+    db.commit()
+    return result
+
+
+@app.post("/api/settings/heating/dwd/fetch")
+def fetch_dwd_settings_endpoint(
+    data: DwdFetchInput,
+    _admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    try:
+        fetched = fetch_dwd_degree_days(data.year, station_id=data.station_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except Exception as exc:
+        _log_event(db, "data_source", f"DWD-Gradtagszahlen für {data.year} konnten nicht geladen werden: {exc}", level="error", source="heating")
+        db.commit()
+        raise HTTPException(status_code=502, detail=f"DWD-Daten konnten nicht geladen werden: {exc}")
+    result = save_dwd_settings(db, fetched)
+    _log_event(db, "user", f"DWD-Gradtagszahlen für {data.year} geladen ({result['station_name'] or 'alle Stationen'})", source="heating")
+    db.commit()
+    return result
+
+
+@app.put("/api/settings/heating/heizspiegel")
+def update_heizspiegel_settings_endpoint(
+    data: HeizspiegelSettingsInput,
+    _admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    result = save_heizspiegel_settings(db, data.model_dump())
+    _log_event(db, "user", f"Heizspiegel für {data.year} gespeichert ({len(result['rows'])} Zeilen)", source="settings")
+    db.commit()
+    return result
+
+
+@app.post("/api/settings/heating/heizspiegel/fetch")
+def fetch_heizspiegel_settings_endpoint(
+    data: HeizspiegelFetchInput,
+    _admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    try:
+        fetched = fetch_heizspiegel(source_url=data.source_url)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except Exception as exc:
+        _log_event(db, "data_source", f"Heizspiegel konnte nicht geladen werden: {exc}", level="error", source="heating")
+        db.commit()
+        raise HTTPException(status_code=502, detail=f"Heizspiegel konnte nicht geladen werden: {exc}")
+    result = save_heizspiegel_settings(db, fetched)
+    _log_event(db, "user", f"Heizspiegel für {result['year']} aktualisiert ({len(result['rows'])} Zeilen)", source="heating")
+    db.commit()
+    return result
 
 
 @app.get("/api/settings/logging")

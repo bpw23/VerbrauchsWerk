@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { CheckCircle2, Database, Download, ExternalLink, FileText, Info, KeyRound, Mail, Plus, RefreshCw, Send, Settings2, Trash2 } from "lucide-react";
 import { api, dateTime, downloadApiFile } from "./api.js";
 import { Modal, Notice, PageHeading } from "./Management.jsx";
+import { HeatingSettings } from "./HeatingSettings.jsx";
 
 const emptySettings = {
   issuer_name: "",
@@ -38,6 +39,7 @@ const settingsSections = [
   { id: "mail", label: "E-Mail & SMTP" },
   { id: "database", label: "Datenbank" },
   { id: "update", label: "Softwareupdate" },
+  { id: "heating", label: "Heizberechnungen" },
   { id: "login", label: "Login" },
   { id: "logging", label: "Logging" },
   { id: "danger", label: "Datenbank löschen" },
@@ -491,6 +493,7 @@ export function SettingsManagement({ onError, onReset }) {
           ? <div className="update-status update-status-available"><Download size={22} /><div><strong>Update verfügbar</strong><p>Version {updateInfo.latest_version} kann mit vorheriger Sicherung installiert werden.</p></div><div className="update-status-actions"><a className="button button-secondary" href={updateInfo.url} target="_blank" rel="noreferrer">Release Notes<ExternalLink size={16} /></a><button type="button" className="button button-primary" disabled={updateBusy} onClick={() => ["running", "restarting"].includes(updateJob?.status) ? setUpdateModalOpen(true) : openUpdateConfirmation()}><RefreshCw size={18} className={["running", "restarting"].includes(updateJob?.status) ? "animate-spin" : ""} />{["running", "restarting"].includes(updateJob?.status) ? "Update läuft…" : "Update durchführen"}</button></div></div>
           : <div className="update-status update-status-current"><CheckCircle2 size={22} /><div><strong>{updateInfo ? "Sie verwenden die neueste Version." : "Update-Status wird geladen…"}</strong><p>{updateInfo ? "Es ist keine neue Version auf GitHub verfügbar." : "Die Versionen werden von GitHub abgerufen."}</p></div></div>}
     </section>}
+    {activeSection === "heating" && <HeatingSettings onError={onError} />}
     {activeSection === "login" && <form className="panel login-settings" onSubmit={saveLoginSettings}>
       <div className="panel-heading"><div><h2>Login</h2><p>Gültigkeit der Anmeldung und künftige Sicherheitsoptionen.</p></div><KeyRound size={23} /></div>
       <div className="form-grid settings-card-fields">
