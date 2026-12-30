@@ -134,6 +134,7 @@ export function SettingsManagement({ onError, onReset }) {
     const checkBackend = async () => {
       try {
         await api("/health");
+        await api("/settings/update?force=true").catch(() => {});
         if (active) window.location.reload();
       } catch {
         if (active) timeoutId = window.setTimeout(checkBackend, 3000);
