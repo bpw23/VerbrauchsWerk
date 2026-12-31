@@ -37,8 +37,27 @@ const heatingTypeOptions = [
   "Sonstige",
 ];
 
+const unitTypeOptions = [
+  "Wohnung",
+  "Laden",
+  "Lager",
+  "Büro",
+  "Gewerbe",
+  "Sonstige",
+];
+
+const emptyBuilding = {
+  name: "",
+  location: "",
+  postal_code: "",
+  street: "",
+  comment: "",
+};
+
 const emptyRentalObject = {
   name: "",
+  unit_type: "",
+  building_id: "",
   location: "",
   street: "",
   heated_area_sqm: "",
@@ -243,12 +262,17 @@ export function RenterManagement({ onError }) {
 }
 
 export function RentalObjectManagement({ onError }) {
+  const [view, setView] = useState("units");
   const [items, setItems] = useState([]);
+  const [buildings, setBuildings] = useState([]);
   const [renters, setRenters] = useState([]);
   const [meters, setMeters] = useState([]);
   const [form, setForm] = useState({ ...emptyRentalObject });
+  const [buildingForm, setBuildingForm] = useState({ ...emptyBuilding });
   const [editingId, setEditingId] = useState(null);
+  const [editingBuildingId, setEditingBuildingId] = useState(null);
   const [formOpen, setFormOpen] = useState(false);
+  const [buildingFormOpen, setBuildingFormOpen] = useState(false);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
@@ -256,10 +280,11 @@ export function RentalObjectManagement({ onError }) {
 
   const load = useCallback(async () => {
     try {
-      const [objects, renterItems, meterItems] = await Promise.all([
-        api("/rental-objects"), api("/renters"), api("/meters?include_decommissioned=true"),
+      const [objects, buildingItems, renterItems, meterItems] = await Promise.all([
+        api("/rental-objects"), api("/buildings"), api("/renters"), api("/meters?include_decommissioned=true"),
       ]);
       setItems(objects);
+      setBuildings(buildingItems);
       setRenters(renterItems);
       setMeters(meterItems);
     } catch (reason) {
@@ -292,6 +317,8 @@ export function RentalObjectManagement({ onError }) {
     setEditingId(item.id);
     setForm({
       ...item,
+      unit_type: item.unit_type || "",
+      building_id: item.building_id ? String(item.building_id) : "",
       heated_area_sqm: item.heated_area_sqm ?? "",
       heating_type: item.heating_type || "",
       renter_id: item.renter_id ? String(item.renter_id) : "",
@@ -301,12 +328,83 @@ export function RentalObjectManagement({ onError }) {
     setFormOpen(true);
   }
 
+  function resetBuilding() {
+    setEditingBuildingId(null);
+    setBuildingForm({ ...emptyBuilding });
+    setBuildingFormOpen(false);
+  }
+
+  function openCreateBuilding() {
+    setEditingBuildingId(null);
+    setBuildingForm({ ...emptyBuilding });
+    setNotice("");
+    setBuildingFormOpen(true);
+  }
+
+  function editBuilding(item) {
+    setEditingBuildingId(item.id);
+    setBuildingForm({
+      name: item.name || "",
+      location: item.location || "",
+      postal_code: item.postal_code || "",
+      street: item.street || "",
+      comment: item.comment || "",
+    });
+    setNotice("");
+    setBuildingFormOpen(true);
+  }
+
+  async function submitBuilding(event) {
+    event.preventDefault();
+    setBusy(true);
+    setNotice("");
+    const payload = {
+      name: buildingForm.name,
+      location: buildingForm.location,
+      postal_code: buildingForm.postal_code,
+      street: buildingForm.street,
+      comment: buildingForm.comment,
+    };
+    try {
+      if (editingBuildingId) {
+        await api(`/buildings/${editingBuildingId}`, { method: "PUT", body: JSON.stringify(payload) });
+      } else {
+        await api("/buildings", { method: "POST", body: JSON.stringify(payload) });
+      }
+      setNoticeKind("success");
+      setNotice(editingBuildingId ? "Gebäude wurde aktualisiert." : "Gebäude wurde angelegt.");
+      resetBuilding();
+      await load();
+    } catch (reason) {
+      setNoticeKind("error");
+      setNotice(reason.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function removeBuilding(item) {
+    if (!window.confirm(`Gebäude „${item.name}“ wirklich löschen? Zugeordnete Mieteinheiten bleiben erhalten.`)) return;
+    try {
+      await api(`/buildings/${item.id}`, { method: "DELETE" });
+      setNoticeKind("success");
+      setNotice("Gebäude wurde gelöscht.");
+      if (editingBuildingId === item.id) resetBuilding();
+      await load();
+    } catch (reason) {
+      setNoticeKind("error");
+      setNotice(reason.message);
+    }
+  }
+
   async function submit(event) {
     event.preventDefault();
     setBusy(true);
     setNotice("");
     const payload = {
       name: form.name,
+      unit_type: form.unit_type || "",
+      building_id: form.building_id ? Number(form.building_id) : null,
       location: form.location,
       street: form.street,
       heated_area_sqm: form.heated_area_sqm === "" || form.heated_area_sqm === null ? null : Number(form.heated_area_sqm),
@@ -350,14 +448,61 @@ export function RentalObjectManagement({ onError }) {
 
   return <>
     <PageHeading eyebrow="OBJEKTE VERWALTEN" title="Mietobjekte"
-      description="Ort, Flur, Etage und der zugeordnete Mieter bilden die Basis für die Messwerterfassung." />
-    <div className="management-layout single-column">
-      {formOpen && <Modal title={editingId ? "Mietobjekt bearbeiten" : "Neues Mietobjekt"} description="Optional kann ein Mieter zugeordnet werden; dieser sieht nur die Werte dieses Objekts." onClose={reset} wide>
+      description="Gebäude mit Adresse sowie zugeordnete Mieteinheiten (Wohnung, Laden, Lager …).">
+      <div className="tab-bar">
+        <button type="button" className={view === "units" ? "tab-active" : ""} onClick={() => setView("units")}>Mieteinheiten</button>
+        <button type="button" className={view === "buildings" ? "tab-active" : ""} onClick={() => setView("buildings")}>Gebäude</button>
+      </div>
+    </PageHeading>
+    {view === "buildings" ? <div className="management-layout single-column">
+      {buildingFormOpen && <Modal title={editingBuildingId ? "Gebäude bearbeiten" : "Neues Gebäude"} description="Adresse und Stammdaten des Gebäudes." onClose={resetBuilding} wide>
+        <form className="panel management-form" onSubmit={submitBuilding}>
+          <div className="form-grid">
+            <label className="field-label form-span-2">Name<input required maxLength={160} placeholder="z. B. Sprickbergweg 23" value={buildingForm.name} onChange={(event) => setBuildingForm((current) => ({ ...current, name: event.target.value }))} /></label>
+            <label className="field-label">PLZ<input maxLength={20} value={buildingForm.postal_code} onChange={(event) => setBuildingForm((current) => ({ ...current, postal_code: event.target.value }))} /></label>
+            <label className="field-label">Ort<input maxLength={120} value={buildingForm.location} onChange={(event) => setBuildingForm((current) => ({ ...current, location: event.target.value }))} /></label>
+            <label className="field-label form-span-2">Straße<input maxLength={255} value={buildingForm.street} onChange={(event) => setBuildingForm((current) => ({ ...current, street: event.target.value }))} /></label>
+            <label className="field-label form-span-2">Kommentar<textarea value={buildingForm.comment} onChange={(event) => setBuildingForm((current) => ({ ...current, comment: event.target.value }))} /></label>
+          </div>
+          <div className="form-actions">
+            {editingBuildingId && <button type="button" className="button button-secondary" onClick={resetBuilding}>Abbrechen</button>}
+            <button className="button button-primary" disabled={busy}>{busy ? "Wird gespeichert…" : editingBuildingId ? "Änderungen speichern" : "Gebäude anlegen"}</button>
+          </div>
+          <Notice text={notice} kind={noticeKind} />
+        </form>
+      </Modal>}
+      <div className="panel management-list-panel">
+        <div className="panel-heading"><div><h2>Vorhandene Gebäude</h2><p>Jedes Gebäude bündelt Adresse und zugehörige Mieteinheiten.</p></div><div className="heading-actions"><span className="count-pill">{buildings.length}</span><button type="button" className="button button-primary" onClick={openCreateBuilding}><Plus size={21} /> Neues Gebäude</button></div></div>
+        {loading ? <div className="table-empty">Gebäude werden geladen…</div> : <div className="management-list">
+          {buildings.map((item) => <div className="management-row" key={item.id}>
+            <div>
+              <strong>{item.name}</strong>
+              <span>{[ [item.postal_code, item.location].filter(Boolean).join(" "), item.street ].filter(Boolean).join(", ") || "Adresse nicht angegeben"}<span className="meta-separator">·</span>{item.unit_count || 0} {item.unit_count === 1 ? "Mieteinheit" : "Mieteinheiten"}</span>
+            </div>
+            <div className="row-actions">
+              <button type="button" className="icon-button" aria-label="Bearbeiten" title="Bearbeiten" onClick={() => editBuilding(item)}><Pencil size={21} /></button>
+              <button type="button" className="icon-button danger-button" aria-label="Löschen" title="Löschen" onClick={() => removeBuilding(item)}><Trash2 size={21} /></button>
+            </div>
+          </div>)}
+          {!buildings.length && <div className="table-empty">Noch keine Gebäude angelegt.</div>}
+        </div>}
+        {!buildingFormOpen && <Notice text={notice} kind={noticeKind} />}
+      </div>
+    </div> : <div className="management-layout single-column">
+      {formOpen && <Modal title={editingId ? "Mieteinheit bearbeiten" : "Neue Mieteinheit"} description="Optional kann ein Gebäude und ein Mieter zugeordnet werden." onClose={reset} wide>
       <form className="panel management-form" onSubmit={submit}>
         <div className="form-grid">
-          <label className="field-label form-span-2">Name<input required maxLength={160} value={form.name} onChange={(event) => update("name", event.target.value)} /></label>
-          <label className="field-label">Ort<input maxLength={120} value={form.location} onChange={(event) => update("location", event.target.value)} /></label>
-          <label className="field-label">Straße<input maxLength={255} value={form.street} onChange={(event) => update("street", event.target.value)} /></label>
+          <label className="field-label">Name<input required maxLength={160} value={form.name} onChange={(event) => update("name", event.target.value)} /></label>
+          <label className="field-label">Art der Mieteinheit<select value={form.unit_type} onChange={(event) => update("unit_type", event.target.value)}>
+            <option value="">Keine Angabe</option>
+            {unitTypeOptions.map((option) => <option value={option} key={option}>{option}</option>)}
+          </select></label>
+          <label className="field-label form-span-2">Gebäude<select value={form.building_id} onChange={(event) => update("building_id", event.target.value)}>
+            <option value="">Kein Gebäude zugeordnet</option>
+            {buildings.map((building) => <option value={building.id} key={building.id}>{building.name}{building.street ? ` (${building.street})` : ""}</option>)}
+          </select></label>
+          <label className="field-label">Ort (optional)<input maxLength={120} value={form.location} onChange={(event) => update("location", event.target.value)} /></label>
+          <label className="field-label">Straße (optional)<input maxLength={255} value={form.street} onChange={(event) => update("street", event.target.value)} /></label>
           <label className="field-label">Beheizte Fläche (m²)<input type="number" min="0.01" max="100000" step="0.01" placeholder="z. B. 85,5" value={form.heated_area_sqm} onChange={(event) => update("heated_area_sqm", event.target.value)} /></label>
           <label className="field-label">Heizart (optional)<select value={form.heating_type} onChange={(event) => update("heating_type", event.target.value)}>
             <option value="">Keine Angabe</option>
@@ -371,31 +516,34 @@ export function RentalObjectManagement({ onError }) {
           </select></label>
           <label className="field-label form-span-2">Zähler zuordnen<select multiple value={form.meter_ids.map(String)} onChange={(event) => update("meter_ids", Array.from(event.target.selectedOptions, (option) => Number(option.value)))}>
             {meters.map((meter) => <option value={meter.id} key={meter.id}>{meter.name} · Nr. {meter.meter_number || "—"} · {meter.host}</option>)}
-          </select><span className="field-help">Mehrfachauswahl mit Strg/Cmd. Nicht ausgewählte Zähler werden aus diesem Objekt entfernt.</span></label>
+          </select><span className="field-help">Mehrfachauswahl mit Strg/Cmd. Nicht ausgewählte Zähler werden aus dieser Mieteinheit entfernt.</span></label>
         </div>
         <div className="form-actions">
           {editingId && <button type="button" className="button button-secondary" onClick={reset}>Abbrechen</button>}
-          <button className="button button-primary" disabled={busy}>{busy ? "Wird gespeichert…" : editingId ? "Änderungen speichern" : "Mietobjekt anlegen"}</button>
+          <button className="button button-primary" disabled={busy}>{busy ? "Wird gespeichert…" : editingId ? "Änderungen speichern" : "Mieteinheit anlegen"}</button>
         </div>
         <Notice text={notice} kind={noticeKind} />
       </form></Modal>}
       <div className="panel management-list-panel">
-        <div className="panel-heading"><div><h2>Vorhandene Mietobjekte</h2><p>Mieter und Zähler werden direkt dem Objekt zugeordnet.</p></div><div className="heading-actions"><span className="count-pill">{items.length}</span><button type="button" className="button button-primary" onClick={openCreate}><Plus size={21} /> Neues Mietobjekt</button></div></div>
-        {loading ? <div className="table-empty">Mietobjekte werden geladen…</div> : <div className="management-list">
-          {items.map((item) => <div className="management-row" key={item.id}>
-            <div><strong>{item.name}</strong><span>{item.renter || "Kein Mieter zugeordnet"}<span className="meta-separator">·</span>{[item.location, item.street].filter(Boolean).join(", ") || "Adresse nicht angegeben"}{item.heated_area_sqm ? <><span className="meta-separator">·</span>{Number(item.heated_area_sqm).toLocaleString("de-DE", { maximumFractionDigits: 2 })} m²</> : null}{item.heating_type ? <><span className="meta-separator">·</span>{item.heating_type}</> : null}</span>
-              <span><b>Flur:</b> {item.level || "—"}<span className="meta-separator">·</span><b>Etage:</b> {item.floor || "—"}</span>
-              <span><b>Zähler:</b> {item.meter_ids?.map((id) => {
-                const meter = meters.find((entry) => entry.id === id);
-                return meter ? `${meter.name}  ·  Nr. ${meter.meter_number || "—"} · ${meter.kind}` : null;
-              }).filter(Boolean).join("; ") || "—"}</span></div>
-            <div className="row-actions"><button type="button" className="icon-button" aria-label="Bearbeiten" title="Bearbeiten" onClick={() => edit(item)}><Pencil size={21} /></button>
-              <button type="button" className="icon-button danger-button" aria-label="Löschen" title="Löschen" onClick={() => remove(item)}><Trash2 size={21} /></button></div>
-          </div>)}
-          {!items.length && <div className="table-empty">Noch keine Mietobjekte angelegt.</div>}
+        <div className="panel-heading"><div><h2>Vorhandene Mieteinheiten</h2><p>Gebäude, Mieter und Zähler werden direkt der Einheit zugeordnet.</p></div><div className="heading-actions"><span className="count-pill">{items.length}</span><button type="button" className="button button-primary" onClick={openCreate}><Plus size={21} /> Neue Mieteinheit</button></div></div>
+        {loading ? <div className="table-empty">Mieteinheiten werden geladen…</div> : <div className="management-list">
+          {items.map((item) => {
+            const addressLabel = item.building_address || [item.location, item.street].filter(Boolean).join(", ") || "Adresse nicht angegeben";
+            return <div className="management-row" key={item.id}>
+              <div><strong>{item.name}{item.unit_type ? ` (${item.unit_type})` : ""}</strong><span>{item.building_name ? <>{item.building_name}<span className="meta-separator">·</span></> : null}{item.renter || "Kein Mieter zugeordnet"}<span className="meta-separator">·</span>{addressLabel}{item.heated_area_sqm ? <><span className="meta-separator">·</span>{Number(item.heated_area_sqm).toLocaleString("de-DE", { maximumFractionDigits: 2 })} m²</> : null}{item.heating_type ? <><span className="meta-separator">·</span>{item.heating_type}</> : null}</span>
+                <span><b>Flur:</b> {item.level || "—"}<span className="meta-separator">·</span><b>Etage:</b> {item.floor || "—"}</span>
+                <span><b>Zähler:</b> {item.meter_ids?.map((id) => {
+                  const meter = meters.find((entry) => entry.id === id);
+                  return meter ? `${meter.name} · Nr. ${meter.meter_number || "—"} · ${meter.kind}` : null;
+                }).filter(Boolean).join("; ") || "—"}</span></div>
+              <div className="row-actions"><button type="button" className="icon-button" aria-label="Bearbeiten" title="Bearbeiten" onClick={() => edit(item)}><Pencil size={21} /></button>
+                <button type="button" className="icon-button danger-button" aria-label="Löschen" title="Löschen" onClick={() => remove(item)}><Trash2 size={21} /></button></div>
+            </div>;
+          })}
+          {!items.length && <div className="table-empty">Noch keine Mieteinheiten angelegt.</div>}
         </div>}
         {!formOpen && <Notice text={notice} kind={noticeKind} />}
       </div>
-    </div>
+    </div>}
   </>;
 }

@@ -89,6 +89,10 @@ def initialize_database() -> None:
                     connection.exec_driver_sql("ALTER TABLE rental_objects ADD COLUMN heated_area_sqm FLOAT")
                 if "heating_type" not in rental_object_columns:
                     connection.exec_driver_sql("ALTER TABLE rental_objects ADD COLUMN heating_type VARCHAR(80) NOT NULL DEFAULT ''")
+                if "building_id" not in rental_object_columns:
+                    connection.exec_driver_sql("ALTER TABLE rental_objects ADD COLUMN building_id INTEGER REFERENCES buildings(id) ON DELETE SET NULL")
+                if "unit_type" not in rental_object_columns:
+                    connection.exec_driver_sql("ALTER TABLE rental_objects ADD COLUMN unit_type VARCHAR(80) NOT NULL DEFAULT ''")
 
 
 if DATABASE_URL.startswith("sqlite"):

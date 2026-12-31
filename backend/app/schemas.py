@@ -216,13 +216,30 @@ class RentalObjectInput(BaseModel):
     level: str = Field(default="", max_length=80)
     heated_area_sqm: float | None = Field(default=None, gt=0, le=100000, allow_inf_nan=False)
     heating_type: str = Field(default="", max_length=80)
+    unit_type: str = Field(default="", max_length=80)
+    building_id: int | None = Field(default=None, gt=0)
     renter_id: int | None = Field(default=None, gt=0)
     sites: list[SiteInput] = Field(default_factory=list)
+
+
+class BuildingInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(min_length=1, max_length=160)
+    location: str = Field(default="", max_length=120)
+    postal_code: str = Field(default="", max_length=20)
+    street: str = Field(default="", max_length=255)
+    comment: str = ""
+
+
+class BuildingConfigInput(BuildingInput):
+    id: int | None = Field(default=None, gt=0)
 
 
 class ConfigurationInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
+    buildings: list[BuildingConfigInput] = Field(default_factory=list)
     tenants: list[TenantInput] = Field(default_factory=list)
     rental_objects: list[RentalObjectInput] = Field(default_factory=list)
 
@@ -313,6 +330,8 @@ class RentalObjectCreateInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     name: str = Field(min_length=1, max_length=160)
+    unit_type: str = Field(default="", max_length=80)
+    building_id: int | None = Field(default=None, gt=0)
     location: str = Field(default="", max_length=120)
     street: str = Field(default="", max_length=255)
     floor: str = Field(default="", max_length=80)

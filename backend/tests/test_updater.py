@@ -1,5 +1,7 @@
+import json
 import sys
 import time
+from unittest.mock import Mock
 
 from app.updater import UpdateJobManager
 
@@ -117,3 +119,41 @@ def test_update_endpoint_forwards_options(monkeypatch):
 
     assert main.run_software_update(data, None, None) == {"id": "update-job"}
     assert captured == {"create_backups": False, "update_packages": True}
+
+
+def test_software_update_rechecks_when_cached_version_is_stale(monkeypatch):
+    monkeypatch.setenv("SECRET_KEY", "test-secret-key-with-at-least-32-characters")
+    from app import main
+
+    cached_result = {
+        "available": True,
+        "current_version": "0.1.23",
+        "latest_version": "0.1.24",
+    }
+    monkeypatch.setattr(
+        main,
+        "_metadata_text",
+        lambda db, key: json.dumps({
+            "checked_at": main.utc_now().isoformat(),
+            "result": cached_result,
+        }),
+    )
+    monkeypatch.setattr(main, "_load_app_version", lambda: "0.1.24")
+    calls = []
+
+    def github_json(path):
+        calls.append(path)
+        return [{
+            "tag_name": "v0.1.24",
+            "html_url": "https://example.invalid/release",
+            "body": "",
+        }]
+
+    monkeypatch.setattr(main, "_github_json", github_json)
+    monkeypatch.setattr(main, "_set_metadata", lambda db, key, value: None)
+
+    result = main._software_update(Mock())
+
+    assert calls == ["/releases?per_page=1"]
+    assert result["current_version"] == "0.1.24"
+    assert result["available"] is False

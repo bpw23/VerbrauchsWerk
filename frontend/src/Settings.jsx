@@ -28,6 +28,7 @@ const emptySettings = {
 const databaseLabels = {
   users: "Benutzer",
   renters: "Mieter",
+  buildings: "Gebäude",
   rental_objects: "Mietobjekte",
   meters: "Zähler",
   readings: "Messwerte",
@@ -527,12 +528,12 @@ export function SettingsManagement({ onError, onReset }) {
     </section>}
     {updateConfirmOpen && <Modal title="Softwareupdate durchführen?" onClose={() => setUpdateConfirmOpen(false)} wide>
       <p>Update auf Version {updateInfo?.latest_version}.</p>
+      <div className="notice notice-error update-risk-note">Bei größeren Versionssprüngen kann die Anwendung anschließend nicht mehr korrekt laufen. Prüfen Sie deshalb die Release Notes und erstellen Sie eine eigene Sicherungskopie.</div>
       <div className="update-options">
         <strong>Wählen Sie die Optionen für dieses Update.</strong>
         <label className="checkbox-field"><input type="checkbox" checked={updateCreateBackups} onChange={(event) => setUpdateCreateBackups(event.target.checked)} /> Sicherungskopien von Anwendung und Datenbank erstellen</label>
         <label className="checkbox-field"><input type="checkbox" checked={updatePackages} onChange={(event) => setUpdatePackages(event.target.checked)} /> Python- und npm-Abhängigkeiten aktualisieren</label>
       </div>
-      <div className="notice notice-error update-risk-note">Bei größeren Versionssprüngen kann die Anwendung anschließend nicht mehr korrekt laufen. Prüfen Sie deshalb die Release Notes und erstellen Sie eine eigene Sicherungskopie.</div>
       <div className="release-notes-preview"><div className="release-notes-header"><strong>Release Notes</strong><a href={updateInfo?.url} target="_blank" rel="noreferrer" aria-label="Release Notes auf GitHub öffnen" title="Release Notes auf GitHub öffnen"><ExternalLink size={15} /></a></div><pre>{updateInfo?.release_notes || "Für dieses Release sind keine Release Notes hinterlegt."}</pre></div>
       <label className="checkbox-field update-confirm-check"><input type="checkbox" checked={updateConfirmed} onChange={(event) => setUpdateConfirmed(event.target.checked)} /> Ich bin sicher, dass ich das Update durchführen möchte.</label>
       <label className="checkbox-field update-confirm-check"><input type="checkbox" checked={releaseNotesRead} onChange={(event) => setReleaseNotesRead(event.target.checked)} /> Ich habe die Release Notes gelesen und akzeptiere das Risiko.</label>

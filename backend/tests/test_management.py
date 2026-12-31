@@ -21,7 +21,7 @@ from app.main import (
     save_meter_definition,
     update_renter,
 )
-from app.models import Device, MeasurementPoint, MeterDefinition, Reading, RentalObject, Renter, Site, Tenant, User
+from app.models import Building, Device, MeasurementPoint, MeterDefinition, Reading, RentalObject, Renter, Site, Tenant, User
 from app.schemas import (
     ConfigurationInput,
     MeterDefinitionInput,
@@ -108,6 +108,40 @@ def test_rental_object_configuration_copies_profile_points_without_ids(db):
     assert point.id != 999
     assert point.register["address"] == 0
     assert _configuration(db)["rental_objects"][0]["name"] == "Wohnung 1"
+
+
+def test_building_and_unit_configuration_roundtrip(db):
+    import_configuration(db, ConfigurationInput.model_validate({
+        "buildings": [{
+            "id": 1,
+            "name": "Haus A",
+            "postal_code": "10115",
+            "location": "Berlin",
+            "street": "Hauptstr. 1",
+        }],
+        "rental_objects": [{
+            "name": "Wohnung 1",
+            "unit_type": "Wohnung",
+            "building_id": 1,
+            "level": "Flur links",
+            "floor": "2. OG",
+            "heated_area_sqm": 85.5,
+            "heating_type": "Wärmepumpe",
+        }],
+    }))
+
+    config = _configuration(db)
+    assert config["buildings"][0]["name"] == "Haus A"
+    unit = config["rental_objects"][0]
+    assert unit["building_id"] == 1
+    assert unit["unit_type"] == "Wohnung"
+    assert unit["heated_area_sqm"] == 85.5
+    assert db.get(Building, 1).rental_objects[0].name == "Wohnung 1"
+
+    with pytest.raises(HTTPException, match="Gebäude-ID"):
+        import_configuration(db, ConfigurationInput.model_validate({
+            "rental_objects": [{"name": "Unbekannt", "building_id": 999}],
+        }))
 
 
 def test_renter_and_rental_object_payloads_contain_editable_fields(db):

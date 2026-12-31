@@ -29,13 +29,13 @@ from .logstore import (
 )
 from .mailer import send_email, smtp_configured, smtp_settings_payload
 from .models import (
-    AppMetadata, Device, Invoice, InvoiceSettings, LogEntry, MeterDefinition, MeasurementPoint,
+    AppMetadata, Building, Device, Invoice, InvoiceSettings, LogEntry, MeterDefinition, MeasurementPoint,
     Reading, RentalObject, Renter, Site, Tenant, User, utc_now,
 )
 from .modbus import poll_device, read_device_values
 from .web_api import poll_web_api_device, read_web_api_values
 from .updater import UpdateJobManager
-from .invoicing import APP_VERSION, MONTH_NAMES, build_invoice_pdf
+from .invoicing import APP_VERSION, MONTH_NAMES, _load_app_version, build_invoice_pdf
 from .heating import (
     fetch_dwd_degree_days, fetch_dwd_stations, fetch_heizspiegel, get_dwd_settings, get_heizspiegel_settings,
     save_dwd_settings, save_heizspiegel_settings,
@@ -43,6 +43,7 @@ from .heating import (
 from .text_blocks import DEFAULT_INVOICE_TEXT_BLOCKS
 from .schemas import (
     AdminSetupInput,
+    BuildingInput,
     ConfigurationInput,
     DatabaseResetInput,
     DwdFetchInput,
@@ -158,6 +159,7 @@ def _configuration(db: Session) -> dict:
                 } for device in sorted(site.devices, key=lambda d: d.name)],
             } for site in sorted(tenant.sites, key=lambda s: s.name)],
         })
+    buildings = db.scalars(select(Building).order_by(Building.name)).all()
     rental_objects = db.scalars(
         select(RentalObject).options(
             joinedload(RentalObject.renter),
@@ -165,6 +167,14 @@ def _configuration(db: Session) -> dict:
         ).order_by(RentalObject.name)
     ).unique().all()
     return {
+        "buildings": [{
+            "id": item.id,
+            "name": item.name,
+            "location": item.location,
+            "postal_code": item.postal_code,
+            "street": item.street,
+            "comment": item.comment,
+        } for item in buildings],
         "tenants": result,
         "rental_objects": [{
             "id": item.id,
@@ -175,6 +185,8 @@ def _configuration(db: Session) -> dict:
             "level": item.level,
             "heated_area_sqm": item.heated_area_sqm,
             "heating_type": item.heating_type,
+            "unit_type": item.unit_type,
+            "building_id": item.building_id,
             "renter_id": item.renter_id,
             "sites": [{
                 "id": site.id,
@@ -287,6 +299,9 @@ def _allow_site_move(site_data: SiteInput, rental_object_id: int | None) -> bool
 
 
 def import_configuration(db: Session, config: ConfigurationInput) -> None:
+    for building_data in config.buildings:
+        _upsert(db, Building, building_data)
+    db.flush()
     for tenant_data in config.tenants:
         user_id = None
         if tenant_data.user:
@@ -318,6 +333,8 @@ def import_configuration(db: Session, config: ConfigurationInput) -> None:
     for object_data in config.rental_objects:
         if object_data.renter_id is not None and db.get(Renter, object_data.renter_id) is None:
             raise HTTPException(status_code=400, detail=f"Mieter-ID {object_data.renter_id} existiert nicht")
+        if object_data.building_id is not None and db.get(Building, object_data.building_id) is None:
+            raise HTTPException(status_code=400, detail=f"Gebäude-ID {object_data.building_id} existiert nicht")
         rental_object = _upsert(db, RentalObject, object_data, scope={"renter_id": object_data.renter_id})
         rental_object.renter_id = object_data.renter_id
         db.flush()
@@ -923,12 +940,75 @@ def list_tenants(_admin: User = Depends(require_admin), db: Session = Depends(ge
     ]
 
 
+def _building_payload(item: Building) -> dict:
+    return {
+        "id": item.id,
+        "name": item.name,
+        "location": item.location,
+        "postal_code": item.postal_code,
+        "street": item.street,
+        "comment": item.comment,
+        "unit_count": len(item.rental_objects),
+    }
+
+
+@app.get("/api/buildings")
+def list_buildings(_admin: User = Depends(require_admin), db: Session = Depends(get_db)):
+    query = select(Building).options(joinedload(Building.rental_objects)).order_by(Building.name)
+    return [_building_payload(item) for item in db.scalars(query).unique()]
+
+
+@app.post("/api/buildings", status_code=201)
+def create_building(
+    data: BuildingInput,
+    _admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    item = Building(**data.model_dump())
+    db.add(item)
+    _log_event(db, "meter", f"Gebäude {item.name} angelegt", source="mietobjekte")
+    db.commit()
+    db.refresh(item)
+    return _building_payload(item)
+
+
+@app.put("/api/buildings/{building_id}")
+def update_building(
+    building_id: int,
+    data: BuildingInput,
+    _admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    item = db.get(Building, building_id)
+    if item is None:
+        raise HTTPException(status_code=404, detail="Gebäude nicht gefunden")
+    for key, value in data.model_dump().items():
+        setattr(item, key, value)
+    _log_event(db, "meter", f"Gebäude {item.name} aktualisiert", source="mietobjekte")
+    db.commit()
+    db.refresh(item)
+    return _building_payload(item)
+
+
+@app.delete("/api/buildings/{building_id}", status_code=204)
+def delete_building(
+    building_id: int,
+    _admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    item = db.get(Building, building_id)
+    if item is None:
+        raise HTTPException(status_code=404, detail="Gebäude nicht gefunden")
+    db.delete(item)
+    db.commit()
+
+
 @app.get("/api/rental-objects")
 def list_rental_objects(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     query = (
         select(RentalObject)
         .outerjoin(Renter)
-        .options(joinedload(RentalObject.renter))
+        .options(joinedload(RentalObject.renter), joinedload(RentalObject.building))
         .order_by(RentalObject.name)
     )
     if user.role != "admin":
@@ -944,6 +1024,8 @@ def create_rental_object(
 ):
     if data.renter_id is not None and db.get(Renter, data.renter_id) is None:
         raise HTTPException(status_code=404, detail="Mieter nicht gefunden")
+    if data.building_id is not None and db.get(Building, data.building_id) is None:
+        raise HTTPException(status_code=404, detail="Gebäude nicht gefunden")
     _ensure_internal_tenant(db)
     item = RentalObject(**data.model_dump(exclude={"meter_ids"}))
     db.add(item)
@@ -968,6 +1050,8 @@ def update_rental_object(
         raise HTTPException(status_code=404, detail="Mietobjekt nicht gefunden")
     if data.renter_id is not None and db.get(Renter, data.renter_id) is None:
         raise HTTPException(status_code=404, detail="Mieter nicht gefunden")
+    if data.building_id is not None and db.get(Building, data.building_id) is None:
+        raise HTTPException(status_code=404, detail="Gebäude nicht gefunden")
     for key, value in data.model_dump(exclude={"meter_ids"}).items():
         setattr(item, key, value)
     if data.meter_ids is not None:
@@ -997,9 +1081,18 @@ def delete_rental_object(
 
 
 def _rental_object_payload(item: RentalObject) -> dict:
+    building = item.building
+    building_address = ", ".join(filter(None, [
+        f"{building.postal_code} {building.location}".strip() if building else "",
+        building.street if building else "",
+    ]))
     return {
         "id": item.id,
         "name": item.name,
+        "unit_type": item.unit_type,
+        "building_id": item.building_id,
+        "building_name": building.name if building else None,
+        "building_address": building_address or None,
         "location": item.location,
         "street": item.street,
         "floor": item.floor,
@@ -2287,17 +2380,22 @@ def _github_json(path: str):
 
 
 def _software_update(db: Session, force: bool = False) -> dict:
+    current_version = _load_app_version().lstrip("v")
     cached_raw = _metadata_text(db, "software_update_check")
     if not force and cached_raw:
         try:
             cached = json.loads(cached_raw)
             checked_at = datetime.fromisoformat(cached["checked_at"])
-            if utc_now() - _utc(checked_at) < timedelta(hours=6):
-                return cached["result"]
+            cached_result = cached["result"]
+            if (
+                isinstance(cached_result, dict)
+                and cached_result.get("current_version") == current_version
+                and utc_now() - _utc(checked_at) < timedelta(hours=6)
+            ):
+                return cached_result
         except (KeyError, TypeError, ValueError, json.JSONDecodeError):
             pass
 
-    current_version = APP_VERSION.lstrip("v")
     project_url = "https://github.com/bpw23/mieterstrom"
 
     def version_result(latest_version: str, url: str, release_notes: str = "") -> dict:
@@ -2534,6 +2632,7 @@ def _database_statistics(db: Session) -> dict:
     models = {
         "users": User,
         "renters": Renter,
+        "buildings": Building,
         "rental_objects": RentalObject,
         "meters": Device,
         "readings": Reading,

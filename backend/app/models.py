@@ -48,11 +48,28 @@ class Renter(Base):
     rental_objects: Mapped[list["RentalObject"]] = relationship(back_populates="renter")
 
 
+class Building(Base):
+    __tablename__ = "buildings"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(160), index=True)
+    location: Mapped[str] = mapped_column(String(120), default="")
+    postal_code: Mapped[str] = mapped_column(String(20), default="")
+    street: Mapped[str] = mapped_column(String(255), default="")
+    comment: Mapped[str] = mapped_column(Text, default="")
+    rental_objects: Mapped[list["RentalObject"]] = relationship(back_populates="building")
+
+
 class RentalObject(Base):
     __tablename__ = "rental_objects"
 
     id: Mapped[int] = mapped_column(primary_key=True)
     name: Mapped[str] = mapped_column(String(160), index=True)
+    unit_type: Mapped[str] = mapped_column(String(80), default="")
+    building_id: Mapped[int | None] = mapped_column(
+        ForeignKey("buildings.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    building: Mapped[Building | None] = relationship(back_populates="rental_objects")
     location: Mapped[str] = mapped_column(String(120), default="")
     street: Mapped[str] = mapped_column(String(255), default="")
     floor: Mapped[str] = mapped_column(String(80), default="")
