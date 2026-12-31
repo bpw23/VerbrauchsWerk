@@ -512,6 +512,7 @@ class InvoiceGenerateInput(BaseModel):
     invoice_type: Literal["monthly", "yearly"]
     year: int = Field(ge=2000, le=2100)
     month: int | None = Field(default=None, ge=1, le=12)
+    include_previous_year: bool = False
     header_text: str = Field(default="", max_length=2000)
     footer_text: str = Field(default="", max_length=2000)
 

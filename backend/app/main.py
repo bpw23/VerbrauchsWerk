@@ -2780,6 +2780,7 @@ def _invoice_rows(
     renter: Renter,
     year: int,
     month: int | None,
+    include_previous_year: bool = False,
 ) -> tuple[list[dict], date, date, list[RentalObject]]:
     period_start, period_end = _invoice_period(renter, year, month)
     objects = db.scalars(
@@ -2812,6 +2813,21 @@ def _invoice_rows(
         (row["month"], row["point_id"]): row
         for row in monthly["months"]
     }
+    previous_consumption = {}
+    if include_previous_year and year > 2000:
+        previous_monthly = monthly_consumption(
+            year=year - 1,
+            rental_object_id=None,
+            renter_id=renter.id,
+            tenant_id=None,
+            device_id=None,
+            user=user,
+            db=db,
+        )
+        previous_consumption = {
+            (row["month"], row["point_id"]): row
+            for row in previous_monthly["months"]
+        }
     selected_months = [month] if month is not None else list(range(1, 13))
     rows = []
     for device in devices:
@@ -2839,6 +2855,10 @@ def _invoice_rows(
                     "unit": point.unit,
                     "rental_object": rental_object.name if rental_object else device.site.name,
                     "value": consumption_row.get("value"),
+                    "previous_value": (
+                        previous_consumption.get((month_number, point.id), {}).get("value")
+                        if include_previous_year else None
+                    ),
                     "complete": consumption_row.get("complete", False),
                     "reset": consumption_row.get("reset", False),
                 })
@@ -2897,6 +2917,7 @@ def create_invoice_pdf(
 
     rows, period_start, period_end, objects = _invoice_rows(
         db, user, renter, data.year, data.month,
+        include_previous_year=data.include_previous_year,
     )
     if data.invoice_type == "monthly":
         title = f"Verbrauchsabrechnung {MONTH_NAMES[data.month - 1]} {data.year}"
@@ -2910,6 +2931,7 @@ def create_invoice_pdf(
         "title": title,
         "created_at": created_at,
         "invoice_type": data.invoice_type,
+        "include_previous_year": data.include_previous_year,
         "settings": _invoice_settings_payload(settings),
         "renter": {
             "name": f"{renter.first_name} {renter.last_name}",

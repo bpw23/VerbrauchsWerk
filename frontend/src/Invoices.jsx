@@ -31,6 +31,7 @@ export function InvoiceManagement({ onError, canCreate = true }) {
   const [month, setMonth] = useState(String(new Date().getMonth() + 1));
   const [headerText, setHeaderText] = useState("");
   const [footerText, setFooterText] = useState("");
+  const [includePreviousYear, setIncludePreviousYear] = useState(false);
   const [textBlocks, setTextBlocks] = useState([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -82,6 +83,7 @@ export function InvoiceManagement({ onError, canCreate = true }) {
           invoice_type: invoiceType,
           year: Number(year),
           month: invoiceType === "monthly" ? Number(month) : null,
+          include_previous_year: includePreviousYear,
           header_text: headerText,
           footer_text: footerText,
         }),
@@ -259,6 +261,8 @@ export function InvoiceManagement({ onError, canCreate = true }) {
           <label className="field-label">Monat<select required disabled={invoiceType === "yearly"} value={month} onChange={(event) => setMonth(event.target.value)}>
             {monthNames.map((name, index) => <option value={index + 1} key={name}>{name}</option>)}
           </select></label>
+          <label className="checkbox-field form-span-2"><input type="checkbox" checked={includePreviousYear} onChange={(event) => setIncludePreviousYear(event.target.checked)} /> Vorjahreswerte und prozentuale Abweichung in der PDF anzeigen</label>
+          <p className="field-help form-span-2">Bei Jahresabrechnung wird das vorige Jahr verglichen, bei Monatsabrechnung derselbe Monat des Vorjahres.</p>
           <div className="field-label form-span-2">Kopftext
             <textarea aria-label="Kopftext" maxLength={2000} value={headerText} onChange={(event) => setHeaderText(event.target.value)} placeholder="Freier Text im Kopftext" />
             <select aria-label="Textbaustein für Kopftext übernehmen" value="" onChange={(event) => insertTextBlock("header", event.target.value)}>

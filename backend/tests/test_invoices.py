@@ -413,3 +413,136 @@ def test_yearly_pdf_renders_separate_meter_total_table():
     ]
     assert len(summary_tables) == 1
     assert [row[2] for row in summary_tables[0][1:]] == ["30", "7"]
+
+
+def test_invoice_rows_include_previous_year_values(db):
+    admin, _primary, renter, device = make_invoice_data(db)
+    point = device.points[0]
+    db.add_all([
+        Reading(
+            point_id=point.id,
+            timestamp=datetime(2022, 12, 15, tzinfo=timezone.utc),
+            value=40,
+        ),
+        Reading(
+            point_id=point.id,
+            timestamp=datetime(2023, 1, 10, tzinfo=timezone.utc),
+            value=70,
+        ),
+    ])
+    db.commit()
+
+    rows, _start, _end, _objects = _invoice_rows(
+        db, admin, renter, 2024, 1, include_previous_year=True,
+    )
+
+    assert rows[0]["value"] == 50
+    assert rows[0]["previous_value"] == 30
+
+    rows_without_comparison, _start, _end, _objects = _invoice_rows(
+        db, admin, renter, 2024, 1,
+    )
+    assert rows_without_comparison[0]["previous_value"] is None
+
+
+def test_create_invoice_pdf_passes_previous_year_option(db):
+    admin, _primary, renter, device = make_invoice_data(db)
+    point = device.points[0]
+    db.add_all([
+        Reading(
+            point_id=point.id,
+            timestamp=datetime(2022, 12, 15, tzinfo=timezone.utc),
+            value=40,
+        ),
+        Reading(
+            point_id=point.id,
+            timestamp=datetime(2023, 1, 10, tzinfo=timezone.utc),
+            value=70,
+        ),
+    ])
+    db.commit()
+
+    with patch("app.main.build_invoice_pdf", wraps=build_invoice_pdf) as build_mock:
+        response = create_invoice_pdf(InvoiceGenerateInput.model_validate({
+            "renter_id": renter.id, "invoice_type": "monthly", "year": 2024, "month": 1,
+            "include_previous_year": True,
+        }), admin, db)
+
+    assert response.body.startswith(b"%PDF")
+    pdf_data = build_mock.call_args.args[0]
+    assert pdf_data["include_previous_year"] is True
+    assert pdf_data["rows"][0]["previous_value"] == 30
+
+
+def test_pdf_monthly_comparison_contains_previous_value_and_deviation():
+    with patch("app.invoicing.Table", wraps=Table) as table_mock:
+        pdf = build_invoice_pdf({
+            "title": "Monatsabrechnung",
+            "invoice_type": "monthly",
+            "include_previous_year": True,
+            "renter": {},
+            "settings": {},
+            "rental_objects": ["Wohnung 1"],
+            "rows": [
+                {
+                    "rental_object": "Wohnung 1", "device_id": 1, "device": "Zähler 1",
+                    "meter_number": "1", "point": "Wirkenergie", "unit": "kWh",
+                    "month": 1, "value": 50, "previous_value": 40, "complete": True,
+                },
+            ],
+        })
+
+    assert pdf.startswith(b"%PDF")
+    comparison_tables = [
+        call.args[0]
+        for call in table_mock.call_args_list
+        if call.args and call.args[0]
+        and "Vorjahr / +/- %" in call.args[0][0]
+    ]
+    assert len(comparison_tables) == 1
+    comparison_table = comparison_tables[0]
+    comparison_index = comparison_table[0].index("Vorjahr / +/- %")
+    comparison_cell = comparison_table[1][comparison_index]
+    assert isinstance(comparison_cell, Paragraph)
+    assert "40" in comparison_cell.getPlainText()
+    assert "+25,0 %" in comparison_cell.getPlainText()
+
+
+def test_pdf_yearly_summary_compares_previous_year_totals():
+    rows = [
+        {
+            "rental_object": "Wohnung 1", "device_id": 1, "device": "Zähler 1",
+            "meter_number": "1", "point": "Wirkenergie", "unit": "kWh",
+            "month": 1, "value": 10, "previous_value": 5, "complete": True,
+        },
+        {
+            "rental_object": "Wohnung 1", "device_id": 1, "device": "Zähler 1",
+            "meter_number": "1", "point": "Wirkenergie", "unit": "kWh",
+            "month": 2, "value": 20, "previous_value": 10, "complete": True,
+        },
+    ]
+
+    with patch("app.invoicing.Table", wraps=Table) as table_mock:
+        pdf = build_invoice_pdf({
+            "title": "Jahresabrechnung",
+            "invoice_type": "yearly",
+            "include_previous_year": True,
+            "renter": {},
+            "settings": {},
+            "rental_objects": ["Wohnung 1"],
+            "rows": rows,
+        })
+
+    assert pdf.startswith(b"%PDF")
+    summary_tables = [
+        call.args[0]
+        for call in table_mock.call_args_list
+        if call.args and call.args[0]
+        and call.args[0][0] == ["Zähler / Nr.", "Messpunkt", "Jahressumme", "Vorjahr / +/- %", "Einheit"]
+    ]
+    assert len(summary_tables) == 1
+    summary_table = summary_tables[0]
+    comparison_cell = summary_table[1][3]
+    assert isinstance(comparison_cell, Paragraph)
+    assert "15" in comparison_cell.getPlainText()
+    assert "+100,0 %" in comparison_cell.getPlainText()

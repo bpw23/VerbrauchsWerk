@@ -5,6 +5,7 @@ from pathlib import Path
 from xml.sax.saxutils import escape
 
 from reportlab.lib import colors
+from reportlab.lib.enums import TA_CENTER, TA_LEFT
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import mm
@@ -52,17 +53,39 @@ def _status_text(row: dict) -> str:
     return "unvollständig"
 
 
-def _yearly_meter_totals(rows: list[dict]) -> list[dict]:
+def _deviation_text(current, previous) -> str:
+    numeric = (int, float)
+    if (
+        not isinstance(current, numeric) or isinstance(current, bool)
+        or not isinstance(previous, numeric) or isinstance(previous, bool)
+        or previous == 0
+    ):
+        return "—"
+    deviation = (current - previous) / abs(previous) * 100
+    return f"{deviation:+.1f}".replace(".", ",") + " %"
+
+
+def _comparison_text(current, previous) -> str:
+    if previous is None:
+        return "—"
+    return f"{_value_text(previous)}\n{_deviation_text(current, previous)}"
+
+
+def _meter_total_key(row: dict) -> tuple:
+    return (
+        row.get("device_id"),
+        str(row.get("device") or ""),
+        str(row.get("meter_number") or ""),
+        str(row.get("point") or ""),
+        str(row.get("unit") or "").strip().casefold(),
+    )
+
+
+def _yearly_meter_totals(rows: list[dict], value_key: str = "value") -> list[dict]:
     totals = {}
     for row in rows:
         unit = str(row.get("unit") or "")
-        key = (
-            row.get("device_id"),
-            str(row.get("device") or ""),
-            str(row.get("meter_number") or ""),
-            str(row.get("point") or ""),
-            unit.strip().casefold(),
-        )
+        key = _meter_total_key(row)
         total = totals.setdefault(key, {
             "device_id": row.get("device_id"),
             "device": str(row.get("device") or ""),
@@ -71,7 +94,7 @@ def _yearly_meter_totals(rows: list[dict]) -> list[dict]:
             "unit": unit,
             "value": None,
         })
-        value = row.get("value")
+        value = row.get(value_key)
         if isinstance(value, (int, float)) and not isinstance(value, bool):
             total["value"] = value if total["value"] is None else total["value"] + value
     return sorted(
@@ -82,6 +105,7 @@ def _yearly_meter_totals(rows: list[dict]) -> list[dict]:
 
 def build_invoice_pdf(data: dict) -> bytes:
     yearly = data["invoice_type"] == "yearly"
+    include_previous_year = bool(data.get("include_previous_year"))
     pagesize = A4
     buffer = BytesIO()
     document = SimpleDocTemplate(
@@ -98,6 +122,10 @@ def build_invoice_pdf(data: dict) -> bytes:
     small = ParagraphStyle(
         "InvoiceSmall", parent=styles["BodyText"], fontName="Helvetica",
         fontSize=8, leading=10, textColor=colors.HexColor("#45546a"),
+        leftIndent=0, firstLineIndent=0, alignment=TA_LEFT,
+    )
+    creation_style = ParagraphStyle(
+        "InvoiceCreation", parent=small, alignment=TA_CENTER,
     )
     cell_style = ParagraphStyle(
         "InvoiceCell", parent=small, fontSize=7, leading=9,
@@ -114,7 +142,7 @@ def build_invoice_pdf(data: dict) -> bytes:
         created_at = created_at.replace(tzinfo=timezone.utc)
     creation_label = created_at.astimezone().strftime("%d.%m.%Y, %H:%M Uhr")
     story.append(Paragraph(_text(data.get("title", "Verbrauchsabrechnung")), styles["Title"]))
-    story.append(Paragraph(f"<b>Erstellt am:</b> {_text(creation_label)}", small))
+    story.append(Paragraph(f"<b>Erstellt am:</b> {_text(creation_label)}", creation_style))
     story.append(Spacer(1, 6 * mm))
 
     renter = data.get("renter", {})
@@ -142,6 +170,7 @@ def build_invoice_pdf(data: dict) -> bytes:
         ]],
         colWidths=[document.width / 2, document.width / 2],
     )
+    addresses.hAlign = "LEFT"
     addresses.setStyle(TableStyle([
         ("VALIGN", (0, 0), (-1, -1), "TOP"),
         ("LEFTPADDING", (0, 0), (-1, -1), 0),
@@ -168,8 +197,15 @@ def build_invoice_pdf(data: dict) -> bytes:
     headers = ["Zähler / Nr.", "Messpunkt"]
     if yearly:
         headers.append("Monat")
-    headers.extend(["Verbrauch", "Einheit", "Status"])
-    if yearly:
+    headers.append("Verbrauch")
+    if include_previous_year:
+        headers.append("Vorjahr / +/- %")
+    headers.extend(["Einheit", "Status"])
+    if include_previous_year and yearly:
+        widths = [30 * mm, 38 * mm, 15 * mm, 20 * mm, 25 * mm, 15 * mm, 37 * mm]
+    elif include_previous_year:
+        widths = [34 * mm, 43 * mm, 25 * mm, 25 * mm, 18 * mm, 35 * mm]
+    elif yearly:
         widths = [35 * mm, 45 * mm, 18 * mm, 22 * mm, 18 * mm, 42 * mm]
     else:
         widths = [38 * mm, 48 * mm, 30 * mm, 22 * mm, 42 * mm]
@@ -206,13 +242,17 @@ def build_invoice_pdf(data: dict) -> bytes:
             ]
             if yearly:
                 values.append(MONTH_NAMES[row["month"] - 1])
+            values.append(_value_text(row.get("value")))
+            comparison_index = None
+            if include_previous_year:
+                comparison_index = len(values)
+                values.append(_comparison_text(row.get("value"), row.get("previous_value")))
             values.extend([
-                _value_text(row.get("value")),
                 row.get("unit", ""),
                 _status_text(row),
             ])
             table_data.append([
-                Paragraph(_text(value), cell_style) if index < 2 else value
+                Paragraph(_text(value), cell_style) if index < 2 or index == comparison_index else value
                 for index, value in enumerate(values)
             ])
         if not object_rows:
@@ -237,19 +277,43 @@ def build_invoice_pdf(data: dict) -> bytes:
         if yearly and object_rows:
             yearly_totals = _yearly_meter_totals(object_rows)
             if yearly_totals:
+                previous_totals = (
+                    _yearly_meter_totals(object_rows, value_key="previous_value")
+                    if include_previous_year else []
+                )
+                previous_by_key = {_meter_total_key(total): total for total in previous_totals}
                 story.append(Spacer(1, 3 * mm))
                 story.append(Paragraph("<b>Jahressummen je Zähler</b>", object_style))
-                summary_data = [["Zähler / Nr.", "Messpunkt", "Jahressumme", "Einheit"]]
+                summary_headers = ["Zähler / Nr.", "Messpunkt", "Jahressumme"]
+                if include_previous_year:
+                    summary_headers.append("Vorjahr / +/- %")
+                summary_headers.append("Einheit")
+                summary_data = [summary_headers]
                 for total in yearly_totals:
-                    summary_data.append([
+                    row_values = [
                         Paragraph(_text(f"{total['device']} / {total['meter_number']}"), cell_style),
                         Paragraph(_text(total["point"]), cell_style),
                         _value_text(total["value"]),
-                        total["unit"],
+                    ]
+                    comparison_index = None
+                    if include_previous_year:
+                        previous = previous_by_key.get(_meter_total_key(total))
+                        comparison_index = len(row_values)
+                        row_values.append(_comparison_text(
+                            total["value"], previous["value"] if previous else None,
+                        ))
+                    row_values.append(total["unit"])
+                    summary_data.append([
+                        Paragraph(_text(value), cell_style) if index == comparison_index else value
+                        for index, value in enumerate(row_values)
                     ])
+                summary_widths = (
+                    [50 * mm, 55 * mm, 25 * mm, 30 * mm, 20 * mm]
+                    if include_previous_year else [60 * mm, 65 * mm, 30 * mm, 25 * mm]
+                )
                 summary_table = Table(
                     summary_data,
-                    colWidths=[60 * mm, 65 * mm, 30 * mm, 25 * mm],
+                    colWidths=summary_widths,
                     repeatRows=1,
                 )
                 summary_table.setStyle(TableStyle(table_style))
