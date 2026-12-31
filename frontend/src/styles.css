@@ -475,7 +475,7 @@ td:first-child { align-items: center; color: #35465e; display: flex; gap: 8px; f
 .settings-form { display: flex; flex-direction: column; gap: 20px; }
 .invoice-settings-card > .panel-heading { margin-bottom: 20px; }
 .settings-stack { display: flex; flex-direction: column; gap: 18px; }
-.meta-separator, .management-row .meta-separator { display: inline; font-weight: 200; padding: 0 10px; }
+.meta-separator, .management-row .meta-separator { display: inline; font-weight: 700; padding: 0 10px; }
 .th-with-help { align-items: center; display: inline-flex; gap: 5px; }
 .help-icon { align-items: center; color: #8a96a7; cursor: help; display: inline-flex; }
 .help-icon:hover { color: #187347; }

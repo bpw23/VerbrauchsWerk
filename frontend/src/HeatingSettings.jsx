@@ -411,7 +411,7 @@ export function HeatingSettings({ onError }) {
       <div className="panel-heading">
         <div>
           <h2>Bundesweiter Heizspiegel</h2>
-          <p>Jährliche Vergleichswerte (kWh/(m²·a)) z. B. von co2online.de.</p>
+          <p>Jährliche Vergleichswerte</p>
         </div>
         <div className="heading-actions">
           <button type="button" className="button button-secondary" onClick={addMissingDefaults}>Standard-Energieträger ergänzen</button>

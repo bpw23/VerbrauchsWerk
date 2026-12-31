@@ -39,6 +39,7 @@ const heatingTypeOptions = [
 
 const unitTypeOptions = [
   "Wohnung",
+  "Haus",
   "Laden",
   "Lager",
   "Büro",
@@ -58,8 +59,6 @@ const emptyRentalObject = {
   name: "",
   unit_type: "",
   building_id: "",
-  location: "",
-  street: "",
   heated_area_sqm: "",
   heating_type: "",
   level: "",
@@ -405,8 +404,6 @@ export function RentalObjectManagement({ onError }) {
       name: form.name,
       unit_type: form.unit_type || "",
       building_id: form.building_id ? Number(form.building_id) : null,
-      location: form.location,
-      street: form.street,
       heated_area_sqm: form.heated_area_sqm === "" || form.heated_area_sqm === null ? null : Number(form.heated_area_sqm),
       heating_type: form.heating_type || "",
       level: form.level,
@@ -501,8 +498,6 @@ export function RentalObjectManagement({ onError }) {
             <option value="">Kein Gebäude zugeordnet</option>
             {buildings.map((building) => <option value={building.id} key={building.id}>{building.name}{building.street ? ` (${building.street})` : ""}</option>)}
           </select></label>
-          <label className="field-label">Ort (optional)<input maxLength={120} value={form.location} onChange={(event) => update("location", event.target.value)} /></label>
-          <label className="field-label">Straße (optional)<input maxLength={255} value={form.street} onChange={(event) => update("street", event.target.value)} /></label>
           <label className="field-label">Beheizte Fläche (m²)<input type="number" min="0.01" max="100000" step="0.01" placeholder="z. B. 85,5" value={form.heated_area_sqm} onChange={(event) => update("heated_area_sqm", event.target.value)} /></label>
           <label className="field-label">Heizart (optional)<select value={form.heating_type} onChange={(event) => update("heating_type", event.target.value)}>
             <option value="">Keine Angabe</option>
@@ -528,7 +523,7 @@ export function RentalObjectManagement({ onError }) {
         <div className="panel-heading"><div><h2>Vorhandene Mieteinheiten</h2><p>Gebäude, Mieter und Zähler werden direkt der Einheit zugeordnet.</p></div><div className="heading-actions"><span className="count-pill">{items.length}</span><button type="button" className="button button-primary" onClick={openCreate}><Plus size={21} /> Neue Mieteinheit</button></div></div>
         {loading ? <div className="table-empty">Mieteinheiten werden geladen…</div> : <div className="management-list">
           {items.map((item) => {
-            const addressLabel = item.building_address || [item.location, item.street].filter(Boolean).join(", ") || "Adresse nicht angegeben";
+            const addressLabel = item.building_address || "Adresse nicht angegeben";
             return <div className="management-row" key={item.id}>
               <div><strong>{item.name}{item.unit_type ? ` (${item.unit_type})` : ""}</strong><span>{item.building_name ? <>{item.building_name}<span className="meta-separator">·</span></> : null}{item.renter || "Kein Mieter zugeordnet"}<span className="meta-separator">·</span>{addressLabel}{item.heated_area_sqm ? <><span className="meta-separator">·</span>{Number(item.heated_area_sqm).toLocaleString("de-DE", { maximumFractionDigits: 2 })} m²</> : null}{item.heating_type ? <><span className="meta-separator">·</span>{item.heating_type}</> : null}</span>
                 <span><b>Flur:</b> {item.level || "—"}<span className="meta-separator">·</span><b>Etage:</b> {item.floor || "—"}</span>

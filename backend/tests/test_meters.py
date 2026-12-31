@@ -1,5 +1,8 @@
 from datetime import date, datetime, timezone
 
+import json
+from pathlib import Path
+
 import pytest
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
@@ -29,7 +32,10 @@ from app.main import (
     update_rental_object,
 )
 from app.models import Device, MeterDefinition, MeasurementPoint, Reading, RentalObject, Renter, Site, Tenant, User
-from app.schemas import ManualReadingInput, MeterInput, MeterStatusInput, PointInput, ReadingUpdateInput, RentalObjectCreateInput
+from app.schemas import (
+    ManualReadingInput, MeterDefinitionInput, MeterInput, MeterStatusInput, PointInput,
+    ReadingUpdateInput, RentalObjectCreateInput,
+)
 
 
 @pytest.fixture()
@@ -365,7 +371,6 @@ def test_rental_object_can_be_created_without_renter(db):
     admin, _user, _existing = make_object(db)
     created = create_rental_object(RentalObjectCreateInput.model_validate({
         "name": "Leerstand",
-        "location": "Beispielort",
     }), admin, db)
 
     assert created["renter_id"] is None
@@ -498,3 +503,55 @@ def test_replacing_manual_meter_point_preserves_readings(db):
     updated = db.get(Device, meter["id"])
     assert updated.points[0].id == point_id
     assert db.get(Reading, reading_id).point_id == point_id
+
+
+def test_manual_and_web_api_profiles_are_usable(db):
+    admin, _user, rental_object = make_object(db)
+    db.add_all([
+        MeterDefinition(
+            key="manual",
+            name="Ablesezähler",
+            config={"protocol": "manual", "points": [{"name": "Messwert", "register": None, "unit": "kWh"}]},
+        ),
+        MeterDefinition(
+            key="web_api",
+            name="Web API",
+            config={"protocol": "web_api", "points": [{
+                "name": "Messwert",
+                "register": {"json_path": "value", "scale": 1, "offset": 0},
+                "unit": "kWh",
+            }]},
+        ),
+    ])
+    db.commit()
+
+    manual = create_meter(meter_input(
+        rental_object,
+        meter_definition="manual",
+        reading_mode="manual",
+        host="",
+    ), admin, db)
+    web_api = create_meter(meter_input(
+        rental_object,
+        name="Web-API-Zähler",
+        meter_number="WEB-001",
+        meter_definition="web_api",
+        reading_mode="web_api",
+        host="https://example.test/api",
+    ), admin, db)
+
+    assert manual["reading_mode"] == "manual"
+    assert manual["meter_definition"] == "manual"
+    assert manual["points"][0]["register"] is None
+    assert web_api["reading_mode"] == "web_api"
+    assert web_api["meter_definition"] == "web_api"
+    assert web_api["points"][0]["register"]["json_path"] == "value"
+
+
+def test_non_modbus_profile_files_are_valid():
+    fixture_dir = Path(__file__).resolve().parents[2] / "config" / "meter-devices"
+    for filename, protocol in (("manual.json", "manual"), ("web_api.json", "web_api")):
+        definition = MeterDefinitionInput.model_validate(
+            json.loads((fixture_dir / filename).read_text(encoding="utf-8"))
+        )
+        assert definition.config.protocol == protocol

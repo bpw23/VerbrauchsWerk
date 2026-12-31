@@ -26,7 +26,7 @@ from app.main import (
     update_renter,
     update_user,
 )
-from app.models import Device, RentalObject, Renter, Site, Tenant, User
+from app.models import Building, Device, RentalObject, Renter, Site, Tenant, User
 from app.schemas import LoginInput, PasswordChangeInput, RenterUpdateInput, UserCreateInput, UserUpdateInput
 
 
@@ -199,9 +199,10 @@ def test_account_returns_only_own_rental_objects_and_meter_lists(db):
     db.flush()
     other_user.renter_id = other_renter.id
     tenant = Tenant(name="Kontotest")
-    own_object = RentalObject(name="Eigene Wohnung", renter_id=renter.id)
+    building = Building(name="Haus A", postal_code="10115", location="Berlin", street="Hauptstr. 1")
+    own_object = RentalObject(name="Eigene Wohnung", renter_id=renter.id, building=building)
     other_object = RentalObject(name="Fremde Wohnung", renter_id=other_renter.id)
-    db.add_all([tenant, own_object, other_object])
+    db.add_all([tenant, building, own_object, other_object])
     db.flush()
     own_site = Site(tenant_id=tenant.id, rental_object_id=own_object.id, name="Eigener Zählerplatz")
     other_site = Site(tenant_id=tenant.id, rental_object_id=other_object.id, name="Fremder Zählerplatz")
@@ -217,6 +218,8 @@ def test_account_returns_only_own_rental_objects_and_meter_lists(db):
 
     assert payload["user"]["created_at"] is not None
     assert [item["name"] for item in payload["rental_objects"]] == ["Eigene Wohnung"]
+    assert payload["rental_objects"][0]["building_name"] == "Haus A"
+    assert payload["rental_objects"][0]["building_address"] == "10115 Berlin, Hauptstr. 1"
     assert [item["meter_number"] for item in payload["meters"]] == ["Eigen-1"]
     assert payload["meters"][0]["rental_object"] == "Eigene Wohnung"
     assert "points" not in payload["meters"][0]

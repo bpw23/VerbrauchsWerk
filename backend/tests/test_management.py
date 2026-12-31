@@ -84,8 +84,6 @@ def test_rental_object_configuration_copies_profile_points_without_ids(db):
     import_configuration(db, ConfigurationInput.model_validate({
         "rental_objects": [{
             "name": "Wohnung 1",
-            "location": "Berlin",
-            "street": "Hauptstr. 1",
             "level": "Flur links",
             "floor": "2. OG",
             "renter_id": renter.id,
@@ -172,14 +170,13 @@ def test_renter_and_rental_object_payloads_contain_editable_fields(db):
 
     rental_object = create_rental_object(RentalObjectCreateInput.model_validate({
         "name": "Wohnung 1",
-        "location": "Berlin",
-        "street": "Neue Str. 2",
         "level": "Flur links",
         "floor": "2. OG",
         "renter_id": renter["id"],
     }), admin, db)
     listed = list_rental_objects(admin, db)[0]
-    assert listed["street"] == "Neue Str. 2"
+    assert "location" not in listed
+    assert "street" not in listed
     assert listed["level"] == "Flur links"
     assert listed["floor"] == "2. OG"
     assert rental_object["renter"] == "Max Muster"

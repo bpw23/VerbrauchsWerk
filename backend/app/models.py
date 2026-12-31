@@ -70,8 +70,6 @@ class RentalObject(Base):
         ForeignKey("buildings.id", ondelete="SET NULL"), nullable=True, index=True
     )
     building: Mapped[Building | None] = relationship(back_populates="rental_objects")
-    location: Mapped[str] = mapped_column(String(120), default="")
-    street: Mapped[str] = mapped_column(String(255), default="")
     floor: Mapped[str] = mapped_column(String(80), default="")
     level: Mapped[str] = mapped_column(String(80), default="")
     heated_area_sqm: Mapped[float | None] = mapped_column(Float, nullable=True)
@@ -112,7 +110,6 @@ class Site(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     tenant_id: Mapped[int] = mapped_column(ForeignKey("tenants.id", ondelete="CASCADE"), index=True)
     name: Mapped[str] = mapped_column(String(160))
-    address: Mapped[str] = mapped_column(String(255), default="")
     comment: Mapped[str] = mapped_column(Text, default="")
     tenant: Mapped[Tenant] = relationship(back_populates="sites")
     rental_object_id: Mapped[int | None] = mapped_column(

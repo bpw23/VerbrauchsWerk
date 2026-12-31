@@ -129,11 +129,31 @@ function meterPayload(form) {
   };
 }
 
+function readingModeForProtocol(protocol) {
+  return protocol === "manual" || protocol === "web_api" ? protocol : "modbus";
+}
+
+function protocolForReadingMode(readingMode) {
+  return readingMode === "manual" || readingMode === "web_api" ? readingMode : "modbus_tcp";
+}
+
+function pointsForReadingMode(points, readingMode) {
+  return points.map((point) => ({
+    ...point,
+    register: readingMode === "modbus"
+      ? (point.register && "address" in point.register ? point.register : emptyPoint().register)
+      : readingMode === "web_api"
+        ? (point.register && "json_path" in point.register ? point.register : emptyJsonConfig())
+        : null,
+  }));
+}
+
 function emptyProfile() {
   return {
     key: "neues_profil",
     name: "Neues Profil",
     kind: "strom",
+    reading_mode: "modbus",
     manufacturer: "",
     model: "",
     description: "",
@@ -149,6 +169,7 @@ function profileForm(item) {
     key: item.key,
     name: item.name,
     kind: item.config?.kind || item.kind || "strom",
+    reading_mode: readingModeForProtocol(item.config?.protocol),
     manufacturer: item.manufacturer || "",
     model: item.model || "",
     description: item.config?.description || "",
@@ -280,6 +301,14 @@ function ProfileManager({ onError }) {
     setForm((current) => ({ ...current, [field]: value }));
   }
 
+  function selectProfileReadingMode(readingMode) {
+    setForm((current) => ({
+      ...current,
+      reading_mode: readingMode,
+      points: pointsForReadingMode(current.points, readingMode),
+    }));
+  }
+
   function selectProfile(key) {
     const item = definitions.find((definition) => definition.key === key);
     setSelectedKey(key);
@@ -299,7 +328,7 @@ function ProfileManager({ onError }) {
       model: form.model,
       config: {
         schema_version: 1,
-        protocol: "modbus_tcp",
+        protocol: protocolForReadingMode(form.reading_mode),
         kind: form.kind,
         description: form.description,
         documentation_url: form.documentation_url,
@@ -341,7 +370,7 @@ function ProfileManager({ onError }) {
       <div className="panel-heading"><div><h2>Verfügbare Profile</h2><p>Profile liefern Messpunkte und Standardwerte für Zähler.</p></div><span className="count-pill">{definitions.length}</span></div>
       {loading ? <div className="table-empty">Profile werden geladen…</div> : <div className="profile-list">
         {definitions.map((item) => <button type="button" key={item.key} className={`profile-list-item ${selectedKey === item.key ? "profile-list-active" : ""}`} onClick={() => selectProfile(item.key)}>
-          <strong>{item.name}</strong><span className="meter-kind-label"><MeterKindIcon kind={item.config?.kind || item.kind} />{item.config?.kind || item.kind || "strom"} · {[item.manufacturer, item.model].filter(Boolean).join(" ") || item.key}</span><code>{item.key}</code>
+          <strong>{item.name}</strong><span className="meter-kind-label"><MeterKindIcon kind={item.config?.kind || item.kind} />{item.config?.kind || item.kind || "strom"} · {readingModeForProtocol(item.config?.protocol) === "manual" ? "Ablesezähler" : readingModeForProtocol(item.config?.protocol) === "web_api" ? "Web API" : "Modbus"} · {[item.manufacturer, item.model].filter(Boolean).join(" ") || item.key}</span><code>{item.key}</code>
         </button>)}
         {!definitions.length && <div className="table-empty">Noch keine Profile vorhanden.</div>}
       </div>}
@@ -357,16 +386,23 @@ function ProfileManager({ onError }) {
         <label className="field-label"><span className="meter-kind-label"><MeterKindIcon kind={form.kind} />Zählerart</span><select required value={form.kind} onChange={(event) => update("kind", event.target.value)}>
           {meterKinds.map((kind) => <option value={kind.value} key={kind.value}>{kind.label}</option>)}
         </select></label>
+        <label className="field-label">Erfassungsart<select value={form.reading_mode} onChange={(event) => selectProfileReadingMode(event.target.value)}>
+          <option value="modbus">Modbus</option>
+          <option value="web_api">Web API</option>
+          <option value="manual">Ablesezähler</option>
+        </select></label>
         <label className="field-label form-span-2">Beschreibung<textarea value={form.description} onChange={(event) => update("description", event.target.value)} /></label>
         <label className="field-label form-span-2">Dokumentations-URL
           <div className="meter-documentation-field"><input type="url" value={form.documentation_url} onChange={(event) => update("documentation_url", event.target.value)} />
             {selectedKey && form.documentation_url?.trim() && <a className="icon-button meter-documentation-link" href={form.documentation_url} target="_blank" rel="noreferrer" aria-label="Dokumentation öffnen" title="Dokumentation öffnen"><ExternalLink size={21} /></a>}
           </div>
         </label>
-        <label className="field-label">Standard-Port<input required type="number" min={1} max={65535} value={form.port} onChange={(event) => update("port", event.target.value)} /></label>
-        <label className="field-label">Standard-Zähleradresse<input required type="number" min={0} max={255} value={form.unit_id} onChange={(event) => update("unit_id", event.target.value)} /></label>
+        {form.reading_mode === "modbus" && <>
+          <label className="field-label">Standard-Port<input required type="number" min={1} max={65535} value={form.port} onChange={(event) => update("port", event.target.value)} /></label>
+          <label className="field-label">Standard-Zähleradresse<input required type="number" min={0} max={255} value={form.unit_id} onChange={(event) => update("unit_id", event.target.value)} /></label>
+        </>}
       </div>
-      <PointEditor points={form.points} onChange={(points) => update("points", points)} />
+      <PointEditor points={form.points} onChange={(points) => update("points", points)} readingMode={form.reading_mode} />
       <div className="form-actions">
         {selectedKey && <button type="button" className="icon-button danger-button" aria-label="Profil löschen" title="Löschen" onClick={remove} disabled={busy}><Trash2 size={21} /></button>}
         <button className="button button-primary" disabled={busy}><RefreshCw size={20} className={busy ? "animate-spin" : ""} />{busy ? "Speichern…" : "Profil speichern"}</button>
@@ -622,35 +658,38 @@ function MeterManager({ onError }) {
   }
 
   function selectReadingMode(mode) {
-    setForm((current) => ({
-      ...current,
-      reading_mode: mode,
-      tenant_reading_enabled: mode === "manual" ? current.tenant_reading_enabled : false,
-      host: mode === "manual" ? "" : current.host,
-      meter_definition: mode === "modbus" ? current.meter_definition : "",
-      points: current.points.map((point) => ({
-        ...point,
-        register: mode === "modbus"
-          ? (point.register && "address" in point.register ? point.register : emptyPoint().register)
-          : mode === "web_api"
-            ? (point.register && "json_path" in point.register ? point.register : emptyJsonConfig())
-            : null,
-      })),
-    }));
+    setForm((current) => {
+      const profile = profiles.find((item) => item.key === current.meter_definition);
+      const keepProfile = profile && readingModeForProtocol(profile.config?.protocol) === mode;
+      return {
+        ...current,
+        reading_mode: mode,
+        tenant_reading_enabled: mode === "manual" ? current.tenant_reading_enabled : false,
+        host: mode === "manual" ? "" : current.host,
+        meter_definition: keepProfile ? current.meter_definition : "",
+        points: pointsForReadingMode(current.points, mode),
+      };
+    });
   }
 
   function selectProfile(key) {
     const profile = profiles.find((item) => item.key === key);
-    setForm((current) => ({
-      ...current,
-      meter_definition: key,
-      kind: key ? kindForProfile(key, current.kind) : current.kind,
-      port: profile?.config?.defaults?.port || current.port,
-      unit_id: profile?.config?.defaults?.unit_id ?? current.unit_id,
-      points: profile
-        ? pointsWithoutIds(profile.config?.points || [])
-        : current.points,
-    }));
+    setForm((current) => {
+      const readingMode = profile ? readingModeForProtocol(profile.config?.protocol) : current.reading_mode;
+      return {
+        ...current,
+        meter_definition: key,
+        reading_mode: readingMode,
+        tenant_reading_enabled: readingMode === "manual" ? current.tenant_reading_enabled : false,
+        host: readingMode === "manual" ? "" : current.host,
+        kind: key ? kindForProfile(key, current.kind) : current.kind,
+        port: profile?.config?.defaults?.port || current.port,
+        unit_id: profile?.config?.defaults?.unit_id ?? current.unit_id,
+        points: profile
+          ? pointsForReadingMode(pointsWithoutIds(profile.config?.points || []), readingMode)
+          : current.points,
+      };
+    });
   }
 
   async function testConnection() {
@@ -735,9 +774,10 @@ function MeterManager({ onError }) {
     const connection = item.reading_mode === "manual" ? "Ablesezähler" : item.reading_mode === "web_api" ? "Web API (JSON)" : "Modbus";
     return <div className="meter-list-main">
       <div className="meter-list-title"><MeterKindIcon kind={item.kind} /><div className="meter-list-identity"><strong>{item.name}</strong><span className="meter-list-number"># {item.meter_number || "—"}</span></div></div>
-      <div className="meter-list-meta"><span>
-        {item.renter || "Kein Mieter"}<span className="meta-separator">·</span>{item.rental_object || "Nicht zugeordnet"}<span className="meta-separator">·</span>{decommissioned ? `Ausgebaut: ${item.decommissioned_at ? dateTime(item.decommissioned_at) : "—"}` : connection}<span className="meta-separator">·</span>{item.reading_mode !== "manual" ? `Intervall: ${item.interval_minutes} min` : "Manuelle Erfassung"}
-      </span></div>
+      <div className="meter-list-meta">
+        <span>{item.renter || "Kein Mieter"}<span className="meta-separator">·</span>{item.rental_object || "Nicht zugeordnet"}</span>
+        <span>{decommissioned ? `Ausgebaut: ${item.decommissioned_at ? dateTime(item.decommissioned_at) : "—"}` : connection}<span className="meta-separator">·</span>{item.reading_mode !== "manual" ? `Intervall: ${item.interval_minutes} min` : "Manuelle Erfassung"}</span>
+      </div>
       <div className="meter-list-dates"><span>Installation: {item.installation_date || "—"}<span className="meta-separator">·</span>Tauschfrist: {item.replacement_date || "—"}</span>{item.is_expired && !decommissioned && <span className="meter-expired-badge"><CircleAlert size={20} /><CalendarClock size={20} /> Tauschdatum erreicht</span>}</div>
     </div>;
   }
@@ -779,10 +819,10 @@ function MeterManager({ onError }) {
         <label className="field-label">Mietobjekt<select value={form.rental_object_id} onChange={(event) => update("rental_object_id", event.target.value)}>
           <option value="">Nicht zugeordnet</option>{objects.map((item) => <option value={item.id} key={item.id}>{item.name}</option>)}
         </select></label>
+        <label className="field-label">Zählerprofil<select value={form.meter_definition} onChange={(event) => selectProfile(event.target.value)}>
+          <option value="">Ohne Profil</option>{profiles.map((item) => <option value={item.key} key={item.key}>{item.name}</option>)}
+        </select></label>
         {form.reading_mode === "modbus" && <>
-          <label className="field-label">Zählerprofil<select value={form.meter_definition} onChange={(event) => selectProfile(event.target.value)}>
-            <option value="">Ohne Profil</option>{profiles.map((item) => <option value={item.key} key={item.key}>{item.name}</option>)}
-          </select></label>
           <label className="field-label">Host / IP<input required maxLength={255} value={form.host || ""} onChange={(event) => update("host", event.target.value)} /></label>
           <label className="field-label">Port<input required type="number" min={1} max={65535} value={form.port} onChange={(event) => update("port", event.target.value)} /></label>
           <label className="field-label">Zähleradresse<input required type="number" min={0} max={255} value={form.unit_id} onChange={(event) => update("unit_id", event.target.value)} /></label>

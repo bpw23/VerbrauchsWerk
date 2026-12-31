@@ -21,8 +21,6 @@ def _validate_connection(model):
     if model.reading_mode == "manual":
         if model.host.strip():
             raise ValueError("Bei Ablesezählern muss Host/IP leer bleiben")
-        if model.meter_definition:
-            raise ValueError("Ablesezähler können kein Modbus-Profil verwenden")
         if any(point.register is not None for point in model.points or []):
             raise ValueError("Manuelle Messpunkte dürfen kein Modbus-Register enthalten")
     elif model.reading_mode == "web_api":
@@ -31,8 +29,6 @@ def _validate_connection(model):
             raise ValueError("URL ist für Web-API-Zähler erforderlich")
         if not (url.startswith("http://") or url.startswith("https://")):
             raise ValueError("URL muss mit http:// oder https:// beginnen")
-        if model.meter_definition:
-            raise ValueError("Web-API-Zähler können kein Modbus-Profil verwenden")
         for index, point in enumerate(model.points or [], start=1):
             if not isinstance(point.register, JsonPathConfig):
                 raise ValueError(f"Messpunkt {index}: JSON-Pfad ist erforderlich")
@@ -189,7 +185,6 @@ class SiteInput(BaseModel):
 
     id: int | None = Field(default=None, gt=0)
     name: str = Field(min_length=1, max_length=160)
-    address: str = Field(default="", max_length=255)
     comment: str = ""
     rental_object_id: int | None = Field(default=None, gt=0)
     devices: list[DeviceInput] = Field(default_factory=list)
@@ -210,8 +205,6 @@ class RentalObjectInput(BaseModel):
 
     id: int | None = Field(default=None, gt=0)
     name: str = Field(min_length=1, max_length=160)
-    location: str = Field(default="", max_length=120)
-    street: str = Field(default="", max_length=255)
     floor: str = Field(default="", max_length=80)
     level: str = Field(default="", max_length=80)
     heated_area_sqm: float | None = Field(default=None, gt=0, le=100000, allow_inf_nan=False)
@@ -263,12 +256,23 @@ class MeterProfileConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     schema_version: int = Field(default=1, ge=1)
-    protocol: Literal["modbus_tcp"] = "modbus_tcp"
+    protocol: Literal["modbus_tcp", "manual", "web_api"] = "modbus_tcp"
     kind: MeterKind = "strom"
     description: str = ""
     documentation_url: str = ""
     defaults: MeterDefaults = Field(default_factory=MeterDefaults)
     points: list[PointInput] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def validate_protocol_points(self):
+        for index, point in enumerate(self.points, start=1):
+            if self.protocol == "modbus_tcp" and not isinstance(point.register, RegisterConfig):
+                raise ValueError(f"Messpunkt {index}: Modbus-Register ist erforderlich")
+            if self.protocol == "web_api" and not isinstance(point.register, JsonPathConfig):
+                raise ValueError(f"Messpunkt {index}: JSON-Pfad ist erforderlich")
+            if self.protocol == "manual" and point.register is not None:
+                raise ValueError(f"Messpunkt {index}: Manuelle Messpunkte dürfen kein Register enthalten")
+        return self
 
 
 class MeterDefinitionInput(BaseModel):
@@ -332,8 +336,6 @@ class RentalObjectCreateInput(BaseModel):
     name: str = Field(min_length=1, max_length=160)
     unit_type: str = Field(default="", max_length=80)
     building_id: int | None = Field(default=None, gt=0)
-    location: str = Field(default="", max_length=120)
-    street: str = Field(default="", max_length=255)
     floor: str = Field(default="", max_length=80)
     level: str = Field(default="", max_length=80)
     heated_area_sqm: float | None = Field(default=None, gt=0, le=100000, allow_inf_nan=False)

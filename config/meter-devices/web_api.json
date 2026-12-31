@@ -1,0 +1,18 @@
+{
+  "key": "web_api",
+  "name": "Web API",
+  "manufacturer": "",
+  "model": "",
+  "config": {
+    "schema_version": 1,
+    "protocol": "web_api",
+    "kind": "strom",
+    "description": "Profil für Zähler mit JSON-basierter Web-API; JSON-Pfade je Messpunkt angeben.",
+    "documentation_url": "",
+    "defaults": {
+      "port": 502,
+      "unit_id": 1
+    },
+    "points": []
+  }
+}

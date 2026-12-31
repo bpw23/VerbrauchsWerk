@@ -70,8 +70,6 @@ def test_rental_object_heated_area_sqm(db):
     created = create_rental_object(
         RentalObjectCreateInput(
             name="Wohnung A",
-            location="Berlin",
-            street="Musterstr. 1",
             heated_area_sqm=85.5,
             heating_type="Wärmepumpe",
         ),
@@ -85,8 +83,6 @@ def test_rental_object_heated_area_sqm(db):
         created["id"],
         RentalObjectCreateInput(
             name="Wohnung A",
-            location="Berlin",
-            street="Musterstr. 1",
             heated_area_sqm=92.0,
             heating_type="Pellets",
         ),

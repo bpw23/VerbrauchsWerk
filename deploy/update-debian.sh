@@ -85,6 +85,9 @@ if [[ "$CREATE_BACKUP" == true ]]; then
   if [[ -f "$APP_DIR/version.txt" ]]; then
     APP_BACKUP_PATHS+=(version.txt)
   fi
+  if [[ -f "$APP_DIR/migration.py" ]]; then
+    APP_BACKUP_PATHS+=(migration.py)
+  fi
   tar --exclude='frontend/node_modules' --exclude='frontend/dist' -czf "$APP_BACKUP" -C "$APP_DIR" "${APP_BACKUP_PATHS[@]}"
 
   box "Creating database backup ..."
@@ -172,6 +175,27 @@ else
   progress 50 "Python-Abhängigkeiten werden übersprungen..."
 fi
 
+MIGRATION_SCRIPT=""
+for candidate in "$APP_DIR/migration.py" "$APP_DIR/backend/migration.py" "$APP_DIR/deploy/migration.py"; do
+  if [[ -f "$candidate" ]]; then
+    MIGRATION_SCRIPT="$candidate"
+    break
+  fi
+done
+
+progress 55 "Migration..."
+if [[ -n "$MIGRATION_SCRIPT" ]]; then
+  box "Running database migration: $MIGRATION_SCRIPT"
+  (
+    cd "$APP_DIR/backend"
+    export DATABASE_URL="sqlite:///$DB_PATH"
+    "$APP_DIR/venv/bin/python" -c 'from app.database import initialize_database; initialize_database()'
+    "$APP_DIR/venv/bin/python" "$MIGRATION_SCRIPT" "$DB_PATH"
+  )
+else
+  box "No migration.py found; database migration skipped."
+fi
+
 NPM_CACHE_DIR="$(mktemp -d)"
 trap 'rm -rf "$NPM_CACHE_DIR"' EXIT
 pushd "$APP_DIR/frontend" >/dev/null
@@ -222,5 +246,5 @@ fi
 box "Service nginx: restarted and active."
 
 progress 100 "Update abgeschlossen"
-box "Update completed ($PACKAGE_MODE). Backend service mieterstrom and nginx were restarted and verified; frontend files were updated; the database was not changed."
+box "Update completed ($PACKAGE_MODE). Backend service mieterstrom and nginx were restarted and verified; frontend files were updated; database migrations were applied when present."
 box "Please note: The application restart may take a few minutes. Wait before opening the portal."

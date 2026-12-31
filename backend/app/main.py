@@ -104,6 +104,15 @@ def _auth_user_payload(user: User) -> dict:
     }
 
 
+def _building_address(building: Building | None) -> str:
+    if building is None:
+        return ""
+    return ", ".join(filter(None, [
+        f"{building.postal_code} {building.location}".strip(),
+        building.street,
+    ]))
+
+
 def _rental_object_scope(user: User):
     if user.renter_id is None:
         return false()
@@ -129,7 +138,6 @@ def _configuration(db: Session) -> dict:
             "sites": [{
                 "id": site.id,
                 "name": site.name,
-                "address": site.address,
                 "rental_object_id": site.rental_object_id,
                 "comment": site.comment,
                 "devices": [{
@@ -179,8 +187,6 @@ def _configuration(db: Session) -> dict:
         "rental_objects": [{
             "id": item.id,
             "name": item.name,
-            "location": item.location,
-            "street": item.street,
             "floor": item.floor,
             "level": item.level,
             "heated_area_sqm": item.heated_area_sqm,
@@ -191,7 +197,6 @@ def _configuration(db: Session) -> dict:
             "sites": [{
                 "id": site.id,
                 "name": site.name,
-                "address": site.address,
                 "rental_object_id": site.rental_object_id,
                 "comment": site.comment,
                 "devices": [{
@@ -437,13 +442,17 @@ def _point_name_key(point) -> str:
     return point.name.strip().casefold()
 
 
-def _point_register_key(point) -> tuple[str, int] | None:
+def _point_register_key(point) -> tuple | None:
     register = point.register
     if register is None:
         return None
     if isinstance(register, dict):
-        return register.get("function", "input"), register.get("address")
-    return register.function, register.address
+        if "json_path" in register:
+            return "json_path", register.get("json_path")
+        return "modbus", register.get("function", "input"), register.get("address")
+    if isinstance(register, JsonPathConfig):
+        return "json_path", register.json_path
+    return "modbus", register.function, register.address
 
 
 def _preserve_point_identity(
@@ -897,6 +906,7 @@ def account(
     if user.renter_id is not None:
         objects = db.scalars(
             select(RentalObject)
+            .options(joinedload(RentalObject.building))
             .where(RentalObject.renter_id == user.renter_id)
             .order_by(RentalObject.name)
         ).all()
@@ -913,8 +923,8 @@ def account(
         "rental_objects": [{
             "id": item.id,
             "name": item.name,
-            "location": item.location,
-            "street": item.street,
+            "building_name": item.building.name if item.building else None,
+            "building_address": _building_address(item.building) or None,
             "floor": item.floor,
             "level": item.level,
         } for item in objects],
@@ -1082,10 +1092,7 @@ def delete_rental_object(
 
 def _rental_object_payload(item: RentalObject) -> dict:
     building = item.building
-    building_address = ", ".join(filter(None, [
-        f"{building.postal_code} {building.location}".strip() if building else "",
-        building.street if building else "",
-    ]))
+    building_address = _building_address(building)
     return {
         "id": item.id,
         "name": item.name,
@@ -1093,8 +1100,6 @@ def _rental_object_payload(item: RentalObject) -> dict:
         "building_id": item.building_id,
         "building_name": building.name if building else None,
         "building_address": building_address or None,
-        "location": item.location,
-        "street": item.street,
         "floor": item.floor,
         "level": item.level,
         "heated_area_sqm": item.heated_area_sqm,

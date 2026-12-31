@@ -90,7 +90,7 @@ export function UserProfile({ user }) {
       <section className="panel">
         <div className="panel-heading"><div><h2><Building2 size={20} /> Meine Mietobjekte</h2><p>Nur Ihre zugeordneten Objekte, ohne Messwerte.</p></div><span className="count-pill">{objects.length}</span></div>
         {loading ? <p className="table-empty">Mietobjekte werden geladen…</p> : <div className="account-list">
-          {objects.map((item) => <div className="account-list-row" key={item.id}><strong>{item.name}</strong><span>{[item.street, item.location].filter(Boolean).join(" · ") || "Keine Adresse hinterlegt"}</span></div>)}
+          {objects.map((item) => <div className="account-list-row" key={item.id}><strong>{item.name}</strong><span>{item.building_name ? `${item.building_name} · ` : ""}{item.building_address || "Keine Adresse hinterlegt"}</span></div>)}
           {!objects.length && <p className="table-empty">Ihrem Konto sind keine Mietobjekte zugeordnet.</p>}
         </div>}
       </section>

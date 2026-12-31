@@ -7,7 +7,6 @@
       "sites": [
         {
           "name": "Wohnung 1",
-          "address": "Beispielstraße 1",
           "comment": "",
           "devices": [
             {
