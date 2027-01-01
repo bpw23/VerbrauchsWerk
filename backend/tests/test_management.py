@@ -16,6 +16,7 @@ from app.main import (
     delete_meter_definition,
     delete_rental_object,
     import_configuration,
+    list_buildings,
     list_rental_objects,
     list_readings,
     save_meter_definition,
@@ -140,6 +141,24 @@ def test_building_and_unit_configuration_roundtrip(db):
         import_configuration(db, ConfigurationInput.model_validate({
             "rental_objects": [{"name": "Unbekannt", "building_id": 999}],
         }))
+
+
+def test_building_payload_sums_heated_areas(db):
+    admin = make_admin(db)
+    building = Building(name="Haus A", postal_code="10115", location="Berlin")
+    db.add(building)
+    db.flush()
+    db.add_all([
+        RentalObject(name="Einheit 1", building_id=building.id, heated_area_sqm=85.5),
+        RentalObject(name="Einheit 2", building_id=building.id, heated_area_sqm=64.5),
+        RentalObject(name="Einheit 3", building_id=building.id, heated_area_sqm=None),
+    ])
+    db.commit()
+
+    payload = next(item for item in list_buildings(admin, db) if item["id"] == building.id)
+
+    assert payload["unit_count"] == 3
+    assert payload["heated_area_sqm"] == 150
 
 
 def test_renter_and_rental_object_payloads_contain_editable_fields(db):

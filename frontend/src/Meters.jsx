@@ -114,7 +114,7 @@ function meterPayload(form) {
     meter_number: form.meter_number.trim(),
     kind: form.kind,
     reading_mode: form.reading_mode,
-    tenant_reading_enabled: form.reading_mode === "manual" && Boolean(form.tenant_reading_enabled),
+    tenant_reading_enabled: Boolean(form.tenant_reading_enabled),
     interval_minutes: Number(form.interval_minutes),
     installation_date: form.installation_date || null,
     calibration_years: form.calibration_years ? Number(form.calibration_years) : null,
@@ -664,7 +664,7 @@ function MeterManager({ onError }) {
       return {
         ...current,
         reading_mode: mode,
-        tenant_reading_enabled: mode === "manual" ? current.tenant_reading_enabled : false,
+        tenant_reading_enabled: current.tenant_reading_enabled,
         host: mode === "manual" ? "" : current.host,
         meter_definition: keepProfile ? current.meter_definition : "",
         points: pointsForReadingMode(current.points, mode),
@@ -680,7 +680,7 @@ function MeterManager({ onError }) {
         ...current,
         meter_definition: key,
         reading_mode: readingMode,
-        tenant_reading_enabled: readingMode === "manual" ? current.tenant_reading_enabled : false,
+        tenant_reading_enabled: current.tenant_reading_enabled,
         host: readingMode === "manual" ? "" : current.host,
         kind: key ? kindForProfile(key, current.kind) : current.kind,
         port: profile?.config?.defaults?.port || current.port,
@@ -815,7 +815,7 @@ function MeterManager({ onError }) {
         <label className="field-label">Erfassungsart<select value={form.reading_mode} onChange={(event) => selectReadingMode(event.target.value)}>
           <option value="modbus">Modbus-Zähler</option><option value="web_api">Web API (JSON)</option><option value="manual">Ablesezähler</option>
         </select></label>
-        {form.reading_mode === "manual" && <label className="checkbox-field form-span-2"><input type="checkbox" checked={Boolean(form.tenant_reading_enabled)} onChange={(event) => update("tenant_reading_enabled", event.target.checked)} /> Mieter dürfen diesen Zähler ablesen</label>}
+        <label className="checkbox-field form-span-2"><input type="checkbox" checked={Boolean(form.tenant_reading_enabled)} onChange={(event) => update("tenant_reading_enabled", event.target.checked)} /> Mieter dürfen manuelle Messwerte für diesen Zähler eintragen</label>
         <label className="field-label">Mietobjekt<select value={form.rental_object_id} onChange={(event) => update("rental_object_id", event.target.value)}>
           <option value="">Nicht zugeordnet</option>{objects.map((item) => <option value={item.id} key={item.id}>{item.name}</option>)}
         </select></label>
@@ -864,7 +864,7 @@ function MeterManager({ onError }) {
               <button type="button" className="icon-button" aria-label="Ausgemusterten Zähler bearbeiten" title="Bearbeiten" onClick={() => edit(item)}><Pencil size={21} /></button>
               <button type="button" className="icon-button danger-button" aria-label="Ausgemusterten Zähler löschen" title="Löschen" onClick={() => remove(item)}><Trash2 size={21} /></button>
             </> : <>
-              {item.reading_mode === "manual" && <button type="button" className="icon-button" aria-label="Manuellen Messwert erfassen" title="Messwert erfassen" onClick={() => setReadingMeter(item)}><ClipboardPlus size={21} /></button>}
+              <button type="button" className="icon-button" aria-label="Manuellen Messwert erfassen" title="Messwert erfassen" onClick={() => setReadingMeter(item)}><ClipboardPlus size={21} /></button>
               <button type="button" className="icon-button" aria-label="Zähler als ausgebaut markieren" title="Als ausgebaut markieren" disabled={statusBusyId === item.id} onClick={() => setDecommissioned(item, true)}><Archive size={21} /></button>
               <button type="button" className="icon-button" aria-label="Zähler kopieren" title="Kopieren" onClick={() => copyMeter(item)}><Copy size={21} /></button>
               <button type="button" className="icon-button" aria-label="Zähler bearbeiten" title="Bearbeiten" onClick={() => edit(item)}><Pencil size={21} /></button>

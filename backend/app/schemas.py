@@ -16,8 +16,6 @@ def _validate_meter_number(value: str) -> str:
 
 
 def _validate_connection(model):
-    if model.reading_mode != "manual" and model.tenant_reading_enabled:
-        raise ValueError("Mieterablesung ist nur für Ablesezähler verfügbar")
     if model.reading_mode == "manual":
         if model.host.strip():
             raise ValueError("Bei Ablesezählern muss Host/IP leer bleiben")

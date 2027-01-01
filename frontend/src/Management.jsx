@@ -475,6 +475,7 @@ export function RentalObjectManagement({ onError }) {
             <div>
               <strong>{item.name}</strong>
               <span>{[ [item.postal_code, item.location].filter(Boolean).join(" "), item.street ].filter(Boolean).join(", ") || "Adresse nicht angegeben"}<span className="meta-separator">·</span>{item.unit_count || 0} {item.unit_count === 1 ? "Mieteinheit" : "Mieteinheiten"}</span>
+              <span><b>Beheizte Fläche (Summe):</b> {item.heated_area_sqm == null ? "keine Angaben" : `${Number(item.heated_area_sqm).toLocaleString("de-DE", { maximumFractionDigits: 2 })} m²`}</span>
             </div>
             <div className="row-actions">
               <button type="button" className="icon-button" aria-label="Bearbeiten" title="Bearbeiten" onClick={() => editBuilding(item)}><Pencil size={21} /></button>

@@ -208,6 +208,9 @@ export function InvoiceManagement({ onError, canCreate = true }) {
       if (invoiceFilter.startsWith("renter:")) return renterFilterKey(item) === invoiceFilter;
       return rentalObjectNames(item).some((name) => rentalObjectFilterKey(name) === invoiceFilter);
     });
+    if (invoiceSort === "created_at") {
+      return [...filtered].sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
+    }
     if (invoiceSort === "date") return filtered;
     return [...filtered].sort((a, b) => {
       const aValue = invoiceSort === "renter" ? a.renter_name : rentalObjectNames(a).join(", ");
@@ -235,6 +238,7 @@ export function InvoiceManagement({ onError, canCreate = true }) {
           </select></label>
           <label className="field-label">Sortierung<select value={invoiceSort} onChange={(event) => setInvoiceSort(event.target.value)}>
             <option value="date">Zeitraum (neueste zuerst)</option>
+            <option value="created_at">Erstelldatum (neueste zuerst)</option>
             <option value="renter">Mieter A–Z</option>
             <option value="rental_object">Mietobjekt A–Z</option>
           </select></label>

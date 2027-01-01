@@ -135,7 +135,7 @@ export function TenantReadingManagement({ onError }) {
   useEffect(() => { load(); }, [load]);
 
   return <>
-    <PageHeading eyebrow="MIETERABLESUNG" title="Zähler ablesen" description="Freigegebene Ablesezähler und Ihre Messwerte." />
+    <PageHeading eyebrow="MIETERABLESUNG" title="Zähler ablesen" description="Freigegebene Zähler und Ihre Messwerte." />
     <Notice text={notice} kind="success" />
     <div className="panel management-list-panel">
       <div className="panel-heading"><div><h2>Ihre Zähler</h2><p>Wählen Sie einen Zähler aus, um einen Messwert zu erfassen.</p></div><span className="count-pill">{meters.length}</span></div>

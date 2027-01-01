@@ -678,3 +678,23 @@ def test_saving_settings_runs_enabled_invoice_automations(db, monkeypatch):
         ("monthly", 2024, 12),
         ("yearly", 2024, None),
     }
+
+
+def test_pdf_footer_contains_status_legend():
+    with patch("app.invoicing.Paragraph", wraps=Paragraph) as paragraph_mock:
+        pdf = build_invoice_pdf({
+            "title": "Testabrechnung",
+            "invoice_type": "monthly",
+            "renter": {},
+            "settings": {},
+            "footer_text": "Freitext",
+            "rows": [],
+        })
+
+    assert pdf.startswith(b"%PDF")
+    assert any(
+        "Status:" in str(call.args[0])
+        and "unvollständig" in str(call.args[0])
+        and "Rücksetzung" in str(call.args[0])
+        for call in paragraph_mock.call_args_list
+    )

@@ -951,6 +951,11 @@ def list_tenants(_admin: User = Depends(require_admin), db: Session = Depends(ge
 
 
 def _building_payload(item: Building) -> dict:
+    heated_areas = [
+        rental_object.heated_area_sqm
+        for rental_object in item.rental_objects
+        if rental_object.heated_area_sqm is not None
+    ]
     return {
         "id": item.id,
         "name": item.name,
@@ -959,6 +964,7 @@ def _building_payload(item: Building) -> dict:
         "street": item.street,
         "comment": item.comment,
         "unit_count": len(item.rental_objects),
+        "heated_area_sqm": sum(heated_areas) if heated_areas else None,
     }
 
 
@@ -1590,7 +1596,6 @@ def _tenant_meter_query(user: User):
             joinedload(Device.points),
         )
         .where(
-            Device.reading_mode == "manual",
             Device.tenant_reading_enabled.is_(True),
             Device.enabled.is_(True),
             Device.decommissioned_at.is_(None),
@@ -1670,8 +1675,7 @@ def create_tenant_reading(
         raise HTTPException(status_code=404, detail="Zähler nicht gefunden")
     rental_object = item.site.rental_object
     if (
-        item.reading_mode != "manual"
-        or not item.tenant_reading_enabled
+        not item.tenant_reading_enabled
         or not item.enabled
         or item.decommissioned_at is not None
         or rental_object is None

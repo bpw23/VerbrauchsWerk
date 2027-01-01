@@ -47,14 +47,29 @@ def make_meter(db, *, enabled_for_tenant=True, reading_mode="manual"):
     site = Site(tenant_id=tenant.id, rental_object_id=rental_object.id, name="Messstelle")
     db.add(site)
     db.flush()
+    if reading_mode == "web_api":
+        host = "https://example.test/meter"
+        points = [{
+            "name": "Wirkenergie", "unit": "kWh",
+            "register": {"json_path": "StatusSNS.WAERME.Energie"},
+        }]
+    elif reading_mode == "modbus":
+        host = "192.0.2.1"
+        points = [{
+            "name": "Wirkenergie", "unit": "kWh",
+            "register": {"address": 72, "data_type": "float32"},
+        }]
+    else:
+        host = ""
+        points = [{"name": "Wirkenergie", "unit": "kWh"}]
     meter = create_meter(MeterInput.model_validate({
         "name": "Ablesezähler",
         "meter_number": "M-001",
         "reading_mode": reading_mode,
-        "host": "" if reading_mode == "manual" else "192.0.2.1",
+        "host": host,
         "rental_object_id": rental_object.id,
         "tenant_reading_enabled": enabled_for_tenant,
-        "points": [{"name": "Wirkenergie", "unit": "kWh"}],
+        "points": points,
     }), admin, db)
     return admin, tenant_user, renter, meter
 
@@ -80,6 +95,47 @@ def test_tenant_can_list_and_create_reading_for_enabled_manual_meter(db):
     assert result["value"] == 123.45
     assert result["timestamp"] == "2026-01-15T09:30:00+00:00"
     assert result["comment"] == "Mieterablesung"
+
+
+@pytest.mark.parametrize("reading_mode", ["modbus", "web_api"])
+def test_tenant_can_read_enabled_connected_meter(db, reading_mode):
+    _admin, tenant_user, _renter, meter = make_meter(db, reading_mode=reading_mode)
+
+    visible = list_tenant_reading_meters(user=tenant_user, db=db)
+    assert [item["id"] for item in visible] == [meter["id"]]
+
+    result = create_tenant_reading(
+        meter["id"],
+        ManualReadingInput.model_validate({
+            "point_id": meter["points"][0]["id"],
+            "timestamp": "2026-01-15T10:30:00+01:00",
+            "value": 123.45,
+        }),
+        tenant_user,
+        db,
+    )
+    assert result["value"] == 123.45
+    assert result["comment"] == "Mieterablesung"
+
+
+@pytest.mark.parametrize("reading_mode", ["modbus", "web_api"])
+def test_admin_can_create_manual_reading_for_connected_meter(db, reading_mode):
+    admin, _tenant_user, _renter, meter = make_meter(db, reading_mode=reading_mode)
+
+    result = create_manual_reading(
+        meter["id"],
+        ManualReadingInput.model_validate({
+            "point_id": meter["points"][0]["id"],
+            "timestamp": "2026-01-15T10:30:00+01:00",
+            "value": 123.45,
+            "comment": "Manuell nachgetragen",
+        }),
+        admin,
+        db,
+    )
+
+    assert result["value"] == 123.45
+    assert result["comment"] == "Manuell nachgetragen"
 
 
 def test_tenant_sees_latest_reading_for_each_point(db):

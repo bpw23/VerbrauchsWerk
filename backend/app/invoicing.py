@@ -327,26 +327,38 @@ def build_invoice_pdf(data: dict) -> bytes:
         width, _height = doc.pagesize
         canvas.setFont("Helvetica", 7)
         footer_x = 15 * mm
+        footer_meta_y = 3 * mm
         version_text = f"VerbrauchsWerk Version {APP_VERSION} - "
         copyright_text = "© 2026 by BPW"
-        canvas.drawString(footer_x, 7 * mm, version_text)
+        canvas.drawString(footer_x, footer_meta_y, version_text)
         copyright_x = footer_x + canvas.stringWidth(version_text, "Helvetica", 7)
-        canvas.drawString(copyright_x, 7 * mm, copyright_text)
+        canvas.drawString(copyright_x, footer_meta_y, copyright_text)
         canvas.linkURL(
             GITHUB_PROJECT_URL,
             (
                 copyright_x,
-                7 * mm,
+                footer_meta_y,
                 copyright_x + canvas.stringWidth(copyright_text, "Helvetica", 7),
-                7 * mm + 7,
+                footer_meta_y + 7,
             ),
             relative=0,
         )
-        canvas.drawRightString(width - 15 * mm, 7 * mm, f"Seite {doc.page}")
+        canvas.drawRightString(width - 15 * mm, footer_meta_y, f"Seite {doc.page}")
         if data.get("footer_text"):
             footer = Paragraph(_text(data["footer_text"]), small)
             footer.wrap(width - 30 * mm, 18 * mm)
             footer.drawOn(canvas, 15 * mm, 13 * mm)
+        status_legend = Paragraph(
+            "<b>Status:</b> vollständig = alle Werte vorhanden · "
+            "unvollständig = Werte fehlen · keine Daten = keine Messwerte · "
+            "Rücksetzung = Zählerstand zurückgesetzt",
+            ParagraphStyle(
+                "InvoiceStatusLegend", parent=small, fontSize=5.5, leading=6,
+                textColor=colors.HexColor("#65758a"),
+            ),
+        )
+        status_legend.wrap(width - 30 * mm, 6 * mm)
+        status_legend.drawOn(canvas, 15 * mm, 7 * mm)
         canvas.restoreState()
 
     document.build(story, onFirstPage=draw_footer, onLaterPages=draw_footer)
