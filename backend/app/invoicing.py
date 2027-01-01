@@ -3,6 +3,7 @@ from datetime import datetime, timezone
 from io import BytesIO
 from pathlib import Path
 from xml.sax.saxutils import escape
+from zoneinfo import ZoneInfo
 
 from reportlab.lib import colors
 from reportlab.lib.enums import TA_CENTER, TA_LEFT
@@ -25,6 +26,7 @@ def _load_app_version() -> str:
 
 APP_VERSION = _load_app_version()
 GITHUB_PROJECT_URL = "https://github.com/bpw23/mieterstrom"
+APP_TIMEZONE = ZoneInfo("Europe/Berlin")
 
 
 MONTH_NAMES = [
@@ -140,7 +142,7 @@ def build_invoice_pdf(data: dict) -> bytes:
     created_at = data.get("created_at") or datetime.now(timezone.utc)
     if created_at.tzinfo is None:
         created_at = created_at.replace(tzinfo=timezone.utc)
-    creation_label = created_at.astimezone().strftime("%d.%m.%Y, %H:%M Uhr")
+    creation_label = created_at.astimezone(APP_TIMEZONE).strftime("%d.%m.%Y, %H:%M Uhr")
     story.append(Paragraph(_text(data.get("title", "Verbrauchsabrechnung")), styles["Title"]))
     story.append(Paragraph(f"<b>Erstellt am:</b> {_text(creation_label)}", creation_style))
     story.append(Spacer(1, 6 * mm))

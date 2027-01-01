@@ -2319,6 +2319,8 @@ def update_invoice_settings(
         setattr(item, key, value)
     db.commit()
     db.refresh(item)
+    if item.auto_monthly_invoices or item.auto_yearly_invoices:
+        run_invoice_automations(db)
     return _invoice_settings_payload(item)
 
 
@@ -2748,18 +2750,24 @@ def _user_can_access_renter(db: Session, user: User, renter_id: int | None) -> b
     return user.renter_id == renter_id
 
 
-def _invoice_period(renter: Renter, year: int, month: int | None) -> tuple[date, date]:
+UNRENTED_INVOICE_NAME = "Hausverwaltung / unvermietete Mietobjekte"
+
+
+def _invoice_period(renter: Renter | None, year: int, month: int | None) -> tuple[date, date]:
     year_start = date(year, 1, 1)
     year_end = date(year, 12, 31)
-    period_start = max(year_start, renter.move_in_date or year_start)
-    period_end = min(year_end, renter.move_out_date or year_end)
+    if renter is None:
+        period_start, period_end = year_start, year_end
+    else:
+        period_start = max(year_start, renter.move_in_date or year_start)
+        period_end = min(year_end, renter.move_out_date or year_end)
     if month is not None:
         month_start = date(year, month, 1)
         next_month = date(year + 1, 1, 1) if month == 12 else date(year, month + 1, 1)
         month_end = next_month - timedelta(days=1)
         period_start = max(period_start, month_start)
         period_end = min(period_end, month_end)
-    if period_start > period_end:
+    if renter is not None and period_start > period_end:
         raise HTTPException(status_code=400, detail="Der Mieter war im ausgewählten Zeitraum nicht im Mietobjekt")
     return period_start, period_end
 
@@ -2774,19 +2782,58 @@ def _is_energy_point(point: MeasurementPoint) -> bool:
     )
 
 
+def _invoice_consumption(
+    db: Session,
+    user: User,
+    year: int,
+    renter: Renter | None,
+    objects: list[RentalObject],
+) -> dict:
+    if renter is not None:
+        monthly_rows = monthly_consumption(
+            year=year,
+            rental_object_id=None,
+            renter_id=renter.id,
+            tenant_id=None,
+            device_id=None,
+            user=user,
+            db=db,
+        )["months"]
+    else:
+        monthly_rows = []
+        for rental_object in objects:
+            monthly_rows.extend(monthly_consumption(
+                year=year,
+                rental_object_id=rental_object.id,
+                renter_id=None,
+                tenant_id=None,
+                device_id=None,
+                user=user,
+                db=db,
+            )["months"])
+    return {
+        (row["month"], row["point_id"]): row
+        for row in monthly_rows
+    }
+
+
 def _invoice_rows(
     db: Session,
     user: User,
-    renter: Renter,
+    renter: Renter | None,
     year: int,
     month: int | None,
     include_previous_year: bool = False,
+    objects: list[RentalObject] | None = None,
 ) -> tuple[list[dict], date, date, list[RentalObject]]:
     period_start, period_end = _invoice_period(renter, year, month)
-    objects = db.scalars(
-        select(RentalObject).where(RentalObject.renter_id == renter.id)
-        .order_by(RentalObject.name)
-    ).all()
+    if objects is None:
+        object_query = select(RentalObject)
+        if renter is None:
+            object_query = object_query.where(RentalObject.renter_id.is_(None))
+        else:
+            object_query = object_query.where(RentalObject.renter_id == renter.id)
+        objects = db.scalars(object_query.order_by(RentalObject.name)).all()
     devices = []
     if objects:
         devices = db.scalars(
@@ -2800,34 +2847,10 @@ def _invoice_rows(
             .order_by(Device.name)
         ).unique().all()
 
-    monthly = monthly_consumption(
-        year=year,
-        rental_object_id=None,
-        renter_id=renter.id,
-        tenant_id=None,
-        device_id=None,
-        user=user,
-        db=db,
-    )
-    consumption = {
-        (row["month"], row["point_id"]): row
-        for row in monthly["months"]
-    }
+    consumption = _invoice_consumption(db, user, year, renter, objects)
     previous_consumption = {}
     if include_previous_year and year > 2000:
-        previous_monthly = monthly_consumption(
-            year=year - 1,
-            rental_object_id=None,
-            renter_id=renter.id,
-            tenant_id=None,
-            device_id=None,
-            user=user,
-            db=db,
-        )
-        previous_consumption = {
-            (row["month"], row["point_id"]): row
-            for row in previous_monthly["months"]
-        }
+        previous_consumption = _invoice_consumption(db, user, year - 1, renter, objects)
     selected_months = [month] if month is not None else list(range(1, 13))
     rows = []
     for device in devices:
@@ -2911,13 +2934,44 @@ def create_invoice_pdf(
 ):
     if user.role != "admin":
         raise HTTPException(status_code=403, detail="Adminrechte erforderlich")
-    renter = db.get(Renter, data.renter_id)
-    if renter is None:
-        raise HTTPException(status_code=404, detail="Mieter nicht gefunden")
+    settings = _invoice_settings(db)
+    objects = None
+    if data.renter_id is None:
+        renter = None
+        objects = db.scalars(
+            select(RentalObject)
+            .where(RentalObject.renter_id.is_(None))
+            .order_by(RentalObject.name)
+        ).all()
+        if not objects:
+            raise HTTPException(status_code=400, detail="Keine unvermieteten Mietobjekte gefunden")
+        renter_id = None
+        renter_name = UNRENTED_INVOICE_NAME
+        recipient = {
+            "name": renter_name,
+            "street": settings.issuer_street,
+            "postal_code": settings.issuer_postal_code,
+            "city": settings.issuer_city,
+        }
+        filename_prefix = "abrechnung_unvermietete"
+    else:
+        renter = db.get(Renter, data.renter_id)
+        if renter is None:
+            raise HTTPException(status_code=404, detail="Mieter nicht gefunden")
+        renter_id = renter.id
+        renter_name = f"{renter.first_name} {renter.last_name}"
+        recipient = {
+            "name": renter_name,
+            "street": renter.street,
+            "postal_code": renter.postal_code,
+            "city": renter.city,
+        }
+        filename_prefix = f"abrechnung_{renter.id}"
 
     rows, period_start, period_end, objects = _invoice_rows(
         db, user, renter, data.year, data.month,
         include_previous_year=data.include_previous_year,
+        objects=objects,
     )
     if data.invoice_type == "monthly":
         title = f"Verbrauchsabrechnung {MONTH_NAMES[data.month - 1]} {data.year}"
@@ -2925,7 +2979,6 @@ def create_invoice_pdf(
     else:
         title = f"Verbrauchsabrechnung {data.year}"
         period_suffix = f"{data.year}-jahr"
-    settings = _invoice_settings(db)
     created_at = utc_now()
     pdf_content = build_invoice_pdf({
         "title": title,
@@ -2933,12 +2986,7 @@ def create_invoice_pdf(
         "invoice_type": data.invoice_type,
         "include_previous_year": data.include_previous_year,
         "settings": _invoice_settings_payload(settings),
-        "renter": {
-            "name": f"{renter.first_name} {renter.last_name}",
-            "street": renter.street,
-            "postal_code": renter.postal_code,
-            "city": renter.city,
-        },
+        "renter": recipient,
         "rental_objects": [item.name for item in objects],
         "rental_object_details": {
             item.name: {
@@ -2952,10 +3000,10 @@ def create_invoice_pdf(
         "footer_text": data.footer_text,
         "rows": rows,
     })
-    filename = f"abrechnung_{renter.id}_{period_suffix}.pdf"
+    filename = f"{filename_prefix}_{period_suffix}.pdf"
     invoice = Invoice(
-        renter_id=renter.id,
-        renter_name=f"{renter.first_name} {renter.last_name}",
+        renter_id=renter_id,
+        renter_name=renter_name,
         rental_object_names=", ".join(item.name for item in objects),
         invoice_type=data.invoice_type,
         year=data.year,
@@ -2990,13 +3038,23 @@ def _create_automatic_invoices(
     created = 0
     skipped = 0
     errors = 0
-    renters = db.scalars(select(Renter).order_by(Renter.id)).all()
-    for renter in renters:
-        renter_id = renter.id
-        renter_name = f"{renter.first_name} {renter.last_name}"
+    targets = [
+        (renter.id, f"{renter.first_name} {renter.last_name}")
+        for renter in db.scalars(select(Renter).order_by(Renter.id)).all()
+    ]
+    has_unrented_objects = db.scalar(
+        select(RentalObject.id).where(RentalObject.renter_id.is_(None)).limit(1)
+    )
+    if has_unrented_objects is not None:
+        targets.append((None, UNRENTED_INVOICE_NAME))
+    for renter_id, renter_name in targets:
+        renter_filter = (
+            Invoice.renter_id.is_(None) if renter_id is None
+            else Invoice.renter_id == renter_id
+        )
         existing = db.scalar(
             select(Invoice.id).where(
-                Invoice.renter_id == renter_id,
+                renter_filter,
                 Invoice.invoice_type == invoice_type,
                 Invoice.year == year,
                 Invoice.month == month,
@@ -3067,14 +3125,14 @@ def send_annual_backup_reminder(
     return True
 
 
-def run_automations() -> None:
-    with SessionLocal() as db:
-        settings = _invoice_settings(db)
-        now = utc_now()
-        admin = db.scalar(
-            select(User).where(User.role == "admin", User.is_active.is_(True)).order_by(User.id)
-        )
-        if settings.auto_monthly_invoices and admin is not None:
+def run_invoice_automations(db: Session, now: datetime | None = None) -> None:
+    settings = _invoice_settings(db)
+    now = now or utc_now()
+    admin = db.scalar(
+        select(User).where(User.role == "admin", User.is_active.is_(True)).order_by(User.id)
+    )
+    if settings.auto_monthly_invoices and admin is not None:
+        try:
             previous_month = now.replace(day=1) - timedelta(days=1)
             period_key = f"{previous_month.year}-{previous_month.month:02d}"
             if _metadata_text(db, "auto_monthly_last_period") != period_key:
@@ -3084,7 +3142,13 @@ def run_automations() -> None:
                 if errors == 0:
                     _set_metadata(db, "auto_monthly_last_period", period_key)
                     db.commit()
-        if settings.auto_yearly_invoices and admin is not None:
+        except Exception as exc:
+            db.rollback()
+            logger.exception("Monatliche automatische Abrechnungen fehlgeschlagen")
+            _log_event(db, "user", f"Monatliche Automatisierung fehlgeschlagen: {exc}", level="error", source="automation")
+            db.commit()
+    if settings.auto_yearly_invoices and admin is not None:
+        try:
             period_key = str(now.year - 1)
             if _metadata_text(db, "auto_yearly_last_period") != period_key:
                 _created, _skipped, errors = _create_automatic_invoices(
@@ -3093,7 +3157,18 @@ def run_automations() -> None:
                 if errors == 0:
                     _set_metadata(db, "auto_yearly_last_period", period_key)
                     db.commit()
-        send_annual_backup_reminder(db, settings, now)
+        except Exception as exc:
+            db.rollback()
+            logger.exception("Jährliche automatische Abrechnungen fehlgeschlagen")
+            _log_event(db, "user", f"Jährliche Automatisierung fehlgeschlagen: {exc}", level="error", source="automation")
+            db.commit()
+
+
+def run_automations() -> None:
+    with SessionLocal() as db:
+        now = utc_now()
+        run_invoice_automations(db, now)
+        send_annual_backup_reminder(db, _invoice_settings(db), now)
 
 
 def _send_invoice_email(db: Session, item: Invoice) -> dict:

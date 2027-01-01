@@ -130,6 +130,8 @@ td:first-child { align-items: center; color: #35465e; display: flex; gap: 8px; f
 .notice button { background: transparent; border: 0; float: right; }
 .notice-auth-required { align-items: center; border: 1px solid #f0c2be; border-radius: 12px; display: flex; flex-wrap: wrap; font-size: 15px; gap: 16px; justify-content: space-between; padding: 18px 22px; }
 .notice-auth-required button { float: none; }
+.notice-auth-required .button-primary { background: #187347; border-color: transparent; color: #fff; }
+.notice-auth-required .button-primary:hover:not(:disabled) { background: #12613d; }
 .notice-auth-content { display: flex; flex-direction: column; gap: 4px; }
 .notice-auth-content strong { font-size: 17px; }
 .info-card { align-items: flex-start; background: #eff6f5; border: 1px solid #dcebe6; border-radius: 9px; color: #3c7263; display: flex; gap: 12px; margin-top: 15px; padding: 14px; }

@@ -84,5 +84,6 @@ export function dateTime(value) {
   return new Intl.DateTimeFormat("de-DE", {
     dateStyle: "medium",
     timeStyle: "short",
+    timeZone: "Europe/Berlin",
   }).format(new Date(value));
 }

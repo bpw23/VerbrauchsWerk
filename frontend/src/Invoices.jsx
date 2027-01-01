@@ -8,6 +8,8 @@ const monthNames = [
   "Juli", "August", "September", "Oktober", "November", "Dezember",
 ];
 
+const UNRENTED_RECIPIENT = "unrented";
+
 function rentalObjectNames(item) {
   return (item.rental_object_names || "").split(", ").map((name) => name.trim()).filter(Boolean);
 }
@@ -22,6 +24,7 @@ function rentalObjectFilterKey(name) {
 
 export function InvoiceManagement({ onError, canCreate = true }) {
   const [renters, setRenters] = useState([]);
+  const [rentalObjects, setRentalObjects] = useState([]);
   const [invoices, setInvoices] = useState([]);
   const [invoiceFilter, setInvoiceFilter] = useState("all");
   const [invoiceSort, setInvoiceSort] = useState("date");
@@ -48,15 +51,20 @@ export function InvoiceManagement({ onError, canCreate = true }) {
 
   const load = useCallback(async () => {
     try {
-      const [renterItems, invoiceItems, invoiceSettings] = await Promise.all([
+      const [renterItems, rentalObjectItems, invoiceItems, invoiceSettings] = await Promise.all([
         canCreate ? api("/consumption/renters") : Promise.resolve([]),
+        canCreate ? api("/rental-objects") : Promise.resolve([]),
         api("/invoices"),
         canCreate ? api("/invoice-settings") : Promise.resolve(null),
       ]);
       setRenters(renterItems);
+      setRentalObjects(rentalObjectItems);
       setInvoices(invoiceItems);
       setTextBlocks(invoiceSettings?.invoice_text_blocks || []);
-      setRenterId((current) => current || String(renterItems[0]?.id || ""));
+      const hasUnrentedObjects = rentalObjectItems.some((item) => item.renter_id === null);
+      setRenterId((current) => current || String(
+        renterItems[0]?.id || (hasUnrentedObjects ? UNRENTED_RECIPIENT : "")
+      ));
     } catch (reason) {
       onError(reason.message);
     } finally {
@@ -79,7 +87,7 @@ export function InvoiceManagement({ onError, canCreate = true }) {
       await api("/invoices/pdf?download=false", {
         method: "POST",
         body: JSON.stringify({
-          renter_id: Number(renterId),
+          renter_id: renterId === UNRENTED_RECIPIENT ? null : Number(renterId),
           invoice_type: invoiceType,
           year: Number(year),
           month: invoiceType === "monthly" ? Number(month) : null,
@@ -176,6 +184,8 @@ export function InvoiceManagement({ onError, canCreate = true }) {
   }
 
   const selectedRenter = renters.find((item) => String(item.id) === String(renterId));
+  const unrentedObjects = rentalObjects.filter((item) => item.renter_id === null);
+  const isUnrentedInvoice = renterId === UNRENTED_RECIPIENT;
 
   const filterOptions = useMemo(() => {
     const renterOptions = new Map();
@@ -234,7 +244,7 @@ export function InvoiceManagement({ onError, canCreate = true }) {
             <div><strong>{item.renter_name}</strong><span>Mietobjekt: {rentalObjectNames(item).join(", ") || "nicht hinterlegt"}</span><span>{item.invoice_type === "monthly" ? `${monthNames[item.month - 1]} ${item.year}` : `Jahr ${item.year}`} · {item.period_start || "—"} bis {item.period_end || "—"}</span><span>Erstellt: {dateTime(item.created_at)}</span></div>
             <div className="row-actions">
               {canCreate && <button type="button" className="icon-button" aria-label="PDF anzeigen" title="PDF anzeigen" disabled={previewingId === item.id} onClick={() => preview(item)}><FileText size={21} /></button>}
-              {canCreate && <button type="button" className="icon-button" aria-label="Abrechnung per E-Mail senden" title={item.email_sent_at ? "Bereits per E-Mail gesendet" : "Per E-Mail senden"} disabled={sendingId === item.id} onClick={() => sendEmail(item)}><span className="invoice-mail-action"><Mail size={21} />{item.email_sent_at && <Check size={14} className="invoice-mail-check" />}</span></button>}
+              {canCreate && item.renter_id !== null && <button type="button" className="icon-button" aria-label="Abrechnung per E-Mail senden" title={item.email_sent_at ? "Bereits per E-Mail gesendet" : "Per E-Mail senden"} disabled={sendingId === item.id} onClick={() => sendEmail(item)}><span className="invoice-mail-action"><Mail size={21} />{item.email_sent_at && <Check size={14} className="invoice-mail-check" />}</span></button>}
               <button type="button" className="icon-button" aria-label="PDF herunterladen" title="Herunterladen" disabled={downloadingId === item.id} onClick={() => download(item)}><Download size={21} /></button>
               {canCreate && <button type="button" className="icon-button danger-button" aria-label="Abrechnung löschen" title="Abrechnung löschen" onClick={() => { setDeletingInvoice(item); setDeleteError(""); }}><Trash2 size={21} /></button>}
             </div>
@@ -251,8 +261,9 @@ export function InvoiceManagement({ onError, canCreate = true }) {
     {canCreate && createOpen && <Modal title="Neue PDF-Abrechnung" description="Kopf- und Fußtext werden mit der jeweiligen Rechnung gespeichert." onClose={() => setCreateOpen(false)} wide>
       <form className="management-form" onSubmit={generate}>
         <div className="form-grid">
-          <label className="field-label">Mieter<select required value={renterId} onChange={(event) => setRenterId(event.target.value)}>
+          <label className="field-label">Mieter / Empfänger<select required value={renterId} onChange={(event) => setRenterId(event.target.value)}>
             <option value="">Mieter auswählen</option>{renters.map((renter) => <option value={renter.id} key={renter.id}>{renter.name}</option>)}
+            {unrentedObjects.length > 0 && <option value={UNRENTED_RECIPIENT}>Hausverwaltung / unvermietete Mietobjekte ({unrentedObjects.length})</option>}
           </select></label>
           <label className="field-label">Abrechnungsart<select value={invoiceType} onChange={(event) => setInvoiceType(event.target.value)}>
             <option value="monthly">Monatsabrechnung</option><option value="yearly">Jahresabrechnung</option>
@@ -279,6 +290,7 @@ export function InvoiceManagement({ onError, canCreate = true }) {
           </div>
         </div>
         {selectedRenter && <p className="field-help">Wohnzeitraum: {selectedRenter.move_in_date || "nicht gesetzt"} bis {selectedRenter.move_out_date || "heute"}. Die Jahresabrechnung wird auf diesen Zeitraum begrenzt.</p>}
+        {isUnrentedInvoice && <p className="field-help">Alle unvermieteten Mietobjekte werden in dieser einen Abrechnung zusammengefasst.</p>}
         <Notice text={notice} kind={noticeKind} />
         <div className="form-actions"><button className="button button-primary" disabled={busy || !renterId}>{busy ? "PDF wird erzeugt…" : <><RefreshCw size={20} />PDF erzeugen</>}</button></div>
       </form>

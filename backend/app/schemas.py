@@ -508,7 +508,7 @@ class InvoiceSettingsInput(BaseModel):
 class InvoiceGenerateInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    renter_id: int = Field(gt=0)
+    renter_id: int | None = Field(default=None, gt=0)
     invoice_type: Literal["monthly", "yearly"]
     year: int = Field(ge=2000, le=2100)
     month: int | None = Field(default=None, ge=1, le=12)

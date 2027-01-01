@@ -1,11 +1,13 @@
 import os
+from contextlib import contextmanager
 from datetime import date, datetime, timezone
 from unittest.mock import patch
+from zoneinfo import ZoneInfo
 
 import pytest
 from fastapi import HTTPException
 from reportlab.platypus import Paragraph, Table
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
 
 os.environ.setdefault("SECRET_KEY", "test-secret-key-with-at-least-32-characters")
@@ -13,12 +15,15 @@ os.environ.setdefault("SECRET_KEY", "test-secret-key-with-at-least-32-characters
 from app.database import Base
 from app.invoicing import _yearly_meter_totals, build_invoice_pdf
 from app.main import (
+    UNRENTED_INVOICE_NAME,
+    _create_automatic_invoices,
     _invoice_rows,
     create_invoice_pdf,
     delete_invoice,
     download_invoice_pdf,
     get_invoice_settings,
     list_invoices,
+    run_automations,
     send_invoice_by_email,
     update_invoice_settings,
 )
@@ -73,6 +78,29 @@ def make_invoice_data(db):
     return admin, primary, renter, device
 
 
+def add_unrented_object(db, name, start_value=200, end_value=260):
+    rental_object = RentalObject(name=name, renter_id=None)
+    tenant = Tenant(name=f"Tenant {name}")
+    db.add_all([rental_object, tenant])
+    db.flush()
+    site = Site(tenant_id=tenant.id, rental_object_id=rental_object.id, name=f"Messstelle {name}")
+    db.add(site)
+    db.flush()
+    device = Device(site_id=site.id, name=f"Zähler {name}", meter_number=name)
+    db.add(device)
+    db.flush()
+    point = MeasurementPoint(device_id=device.id, name="Wirkenergie", unit="kWh")
+    db.add(point)
+    db.flush()
+    db.add_all([
+        Reading(point_id=point.id, timestamp=datetime(2023, 12, 15, tzinfo=timezone.utc), value=start_value),
+        Reading(point_id=point.id, timestamp=datetime(2024, 1, 10, tzinfo=timezone.utc), value=end_value),
+        Reading(point_id=point.id, timestamp=datetime(2024, 2, 10, tzinfo=timezone.utc), value=end_value + 40),
+    ])
+    db.commit()
+    return rental_object, device
+
+
 def test_settings_and_monthly_pdf_are_stored_and_downloadable(db):
     admin, _primary, renter, _device = make_invoice_data(db)
     settings = update_invoice_settings(InvoiceSettingsInput.model_validate({
@@ -115,7 +143,7 @@ def test_pdf_contains_creation_date_matching_stored_invoice(db):
     stored = db.get(Invoice, list_invoices(user=admin, db=db)[0]["id"])
     pdf_data = build_mock.call_args.args[0]
     assert pdf_data["created_at"].replace(tzinfo=None) == stored.created_at.replace(tzinfo=None)
-    expected_label = pdf_data["created_at"].astimezone().strftime("%d.%m.%Y, %H:%M Uhr")
+    expected_label = pdf_data["created_at"].astimezone(ZoneInfo("Europe/Berlin")).strftime("%d.%m.%Y, %H:%M Uhr")
     assert any(
         "Erstellt am:" in str(call.args[0]) and expected_label in str(call.args[0])
         for call in paragraph_mock.call_args_list
@@ -546,3 +574,107 @@ def test_pdf_yearly_summary_compares_previous_year_totals():
     assert isinstance(comparison_cell, Paragraph)
     assert "15" in comparison_cell.getPlainText()
     assert "+100,0 %" in comparison_cell.getPlainText()
+
+
+def test_unrented_objects_are_combined_in_one_invoice(db):
+    admin, _primary, _renter, _device = make_invoice_data(db)
+    add_unrented_object(db, "Leerwohnung A")
+    add_unrented_object(db, "Leerwohnung B")
+
+    with patch("app.main.build_invoice_pdf", wraps=build_invoice_pdf) as build_mock:
+        result = create_invoice_pdf(InvoiceGenerateInput.model_validate({
+            "renter_id": None, "invoice_type": "monthly", "year": 2024, "month": 1,
+        }), admin, db, download=False)
+
+    assert result["renter_id"] is None
+    assert result["renter_name"] == UNRENTED_INVOICE_NAME
+    assert result["rental_object_names"] == "Leerwohnung A, Leerwohnung B"
+    pdf_data = build_mock.call_args.args[0]
+    assert pdf_data["rental_objects"] == ["Leerwohnung A", "Leerwohnung B"]
+    assert {row["rental_object"] for row in pdf_data["rows"]} == {"Leerwohnung A", "Leerwohnung B"}
+    stored = db.get(Invoice, result["id"])
+    assert stored.renter_id is None
+    assert stored.period_start == date(2024, 1, 1)
+    assert stored.period_end == date(2024, 1, 31)
+
+
+def test_unrented_invoice_requires_unrented_objects(db):
+    admin, _primary, _renter, _device = make_invoice_data(db)
+
+    with pytest.raises(HTTPException, match="Keine unvermieteten Mietobjekte"):
+        create_invoice_pdf(InvoiceGenerateInput.model_validate({
+            "renter_id": None, "invoice_type": "monthly", "year": 2024, "month": 1,
+        }), admin, db)
+
+
+def test_automatic_creation_supports_both_intervals_and_unrented_group(db):
+    admin, _primary, renter, _device = make_invoice_data(db)
+    renter.move_in_date = date(2023, 1, 1)
+    renter.move_out_date = date(2025, 12, 31)
+    db.add(InvoiceSettings(id=1, auto_monthly_invoices=True, auto_yearly_invoices=True))
+    db.commit()
+    add_unrented_object(db, "Leerwohnung A")
+
+    monthly = _create_automatic_invoices(db, admin, "monthly", 2024, 1)
+    yearly = _create_automatic_invoices(db, admin, "yearly", 2024, None)
+
+    assert monthly[0] == 2
+    assert yearly[0] == 2
+    assert {
+        (item.invoice_type, item.year, item.month, item.renter_id)
+        for item in db.scalars(select(Invoice)).all()
+    } == {
+        ("monthly", 2024, 1, renter.id),
+        ("monthly", 2024, 1, None),
+        ("yearly", 2024, None, renter.id),
+        ("yearly", 2024, None, None),
+    }
+
+
+def test_run_automations_runs_monthly_and_yearly(db, monkeypatch):
+    admin, _primary, renter, _device = make_invoice_data(db)
+    renter.move_in_date = date(2023, 1, 1)
+    renter.move_out_date = date(2025, 12, 31)
+    db.add(InvoiceSettings(id=1, auto_monthly_invoices=True, auto_yearly_invoices=True))
+    db.commit()
+
+    @contextmanager
+    def session_override():
+        yield db
+
+    monkeypatch.setattr("app.main.SessionLocal", session_override)
+    monkeypatch.setattr("app.main.utc_now", lambda: datetime(2025, 1, 15, tzinfo=timezone.utc))
+    monkeypatch.setattr("app.main.send_annual_backup_reminder", lambda *_args, **_kwargs: False)
+
+    run_automations()
+
+    assert {
+        (item.invoice_type, item.year, item.month)
+        for item in db.scalars(select(Invoice)).all()
+    } == {
+        ("monthly", 2024, 12),
+        ("yearly", 2024, None),
+    }
+
+
+def test_saving_settings_runs_enabled_invoice_automations(db, monkeypatch):
+    admin, _primary, renter, _device = make_invoice_data(db)
+    renter.move_in_date = date(2023, 1, 1)
+    renter.move_out_date = date(2025, 12, 31)
+    db.commit()
+    monkeypatch.setattr("app.main.utc_now", lambda: datetime(2025, 1, 15, tzinfo=timezone.utc))
+
+    saved = update_invoice_settings(InvoiceSettingsInput.model_validate({
+        "auto_monthly_invoices": True,
+        "auto_yearly_invoices": True,
+    }), admin, db)
+
+    assert saved["auto_monthly_invoices"] is True
+    assert saved["auto_yearly_invoices"] is True
+    assert {
+        (item.invoice_type, item.year, item.month)
+        for item in db.scalars(select(Invoice)).all()
+    } == {
+        ("monthly", 2024, 12),
+        ("yearly", 2024, None),
+    }
