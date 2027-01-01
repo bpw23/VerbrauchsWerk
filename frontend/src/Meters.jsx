@@ -377,7 +377,7 @@ function ProfileManager({ onError }) {
       <button type="button" className="button button-secondary w-full mt-4" onClick={() => { setSelectedKey(""); setForm(emptyProfile()); }}><Plus size={20} /> Neues Profil</button>
     </div>
     <form className="panel management-form" onSubmit={save}>
-      <div className="panel-heading"><div><h2>{selectedKey ? "Profil bearbeiten" : "Neues Profil"}</h2><p>Stammdaten, Netzwerkstandards und Messpunkte.</p></div></div>
+      <div className="panel-heading"><div><h2>{selectedKey ? "Profil bearbeiten" : "Neues Profil"}</h2><p>Stammdaten und Messpunkte.</p></div></div>
       <div className="form-grid">
         <label className="field-label">Schlüssel<input required pattern="[a-zA-Z0-9_.-]+" maxLength={100} readOnly={Boolean(selectedKey)} value={form.key} onChange={(event) => update("key", event.target.value)} />{selectedKey && <span className="field-help">Der Schlüssel kann nach dem Anlegen nicht geändert werden.</span>}</label>
         <label className="field-label">Name<input required maxLength={160} value={form.name} onChange={(event) => update("name", event.target.value)} /></label>
@@ -397,10 +397,6 @@ function ProfileManager({ onError }) {
             {selectedKey && form.documentation_url?.trim() && <a className="icon-button meter-documentation-link" href={form.documentation_url} target="_blank" rel="noreferrer" aria-label="Dokumentation öffnen" title="Dokumentation öffnen"><ExternalLink size={21} /></a>}
           </div>
         </label>
-        {form.reading_mode === "modbus" && <>
-          <label className="field-label">Standard-Port<input required type="number" min={1} max={65535} value={form.port} onChange={(event) => update("port", event.target.value)} /></label>
-          <label className="field-label">Standard-Zähleradresse<input required type="number" min={0} max={255} value={form.unit_id} onChange={(event) => update("unit_id", event.target.value)} /></label>
-        </>}
       </div>
       <PointEditor points={form.points} onChange={(points) => update("points", points)} readingMode={form.reading_mode} />
       <div className="form-actions">

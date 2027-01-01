@@ -17,7 +17,7 @@ export function MeterValuesModal({ meter, onClose }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [pointId, setPointId] = useState("");
-  const [range, setRange] = useState({ start: 0, end: 0 });
+  const [dateRange, setDateRange] = useState({ start: "", end: "" });
 
   useEffect(() => {
     let active = true;
@@ -57,23 +57,40 @@ export function MeterValuesModal({ meter, onClose }) {
       value: Number(reading.value),
     })), [readings, pointId]);
 
+  const firstDay = chartData.length ? localDayKey(chartData[0].timestamp) : "";
+  const lastDay = chartData.length ? localDayKey(chartData[chartData.length - 1].timestamp) : "";
+
   useEffect(() => {
-    setRange({ start: 0, end: Math.max(chartData.length - 1, 0) });
+    setDateRange({ start: firstDay, end: lastDay });
   }, [chartData]);
 
-  const maxIndex = Math.max(chartData.length - 1, 0);
-  const visibleData = chartData.slice(range.start, range.end + 1);
+  const visibleData = chartData.filter((item) => {
+    const day = localDayKey(item.timestamp);
+    return (!dateRange.start || day >= dateRange.start)
+      && (!dateRange.end || day <= dateRange.end);
+  });
+
+  function updateDateRange(field, value) {
+    setDateRange((current) => {
+      const next = { ...current, [field]: value };
+      if (next.start && next.end && next.start > next.end) {
+        if (field === "start") next.end = value;
+        else next.start = value;
+      }
+      return next;
+    });
+  }
 
   function zoomDays(days) {
     if (!chartData.length) return;
-    const latest = new Date(chartData[chartData.length - 1].timestamp).getTime();
-    const cutoff = latest - days * 24 * 60 * 60 * 1000;
-    const index = chartData.findIndex((item) => new Date(item.timestamp).getTime() >= cutoff);
-    setRange({ start: index < 0 ? 0 : index, end: chartData.length - 1 });
+    const latest = new Date(chartData[chartData.length - 1].timestamp);
+    const cutoff = new Date(latest.getTime() - days * 24 * 60 * 60 * 1000);
+    const start = localDayKey(cutoff);
+    setDateRange({ start: start < firstDay ? firstDay : start, end: lastDay });
   }
 
   function showAll() {
-    setRange({ start: 0, end: Math.max(chartData.length - 1, 0) });
+    setDateRange({ start: firstDay, end: lastDay });
   }
 
   return <Modal title={`Zählerwerte · ${meter.name}`} description={`Zählernummer ${meter.meter_number || "—"} · gesamter Messzeitraum`} onClose={onClose} wide>
@@ -86,22 +103,16 @@ export function MeterValuesModal({ meter, onClose }) {
           <div className="tab-bar"><button type="button" onClick={() => zoomDays(7)}>7 Tage</button><button type="button" onClick={() => zoomDays(30)}>30 Tage</button><button type="button" onClick={showAll}>Alle</button></div>
           <span>{visibleData.length} von {chartData.length} Messwerten</span>
         </div>
-        <div className="meter-values-chart"><ResponsiveContainer width="100%" height="100%"><LineChart data={visibleData} margin={{ top: 10, right: 12, bottom: 4, left: 0 }}>
+        <div className="meter-values-date-range">
+          <label className="field-label">Von<input aria-label="Startdatum" type="date" min={firstDay} max={lastDay} value={dateRange.start} onChange={(event) => updateDateRange("start", event.target.value)} /></label>
+          <label className="field-label">Bis<input aria-label="Enddatum" type="date" min={firstDay} max={lastDay} value={dateRange.end} onChange={(event) => updateDateRange("end", event.target.value)} /></label>
+        </div>
+        {visibleData.length ? <div className="meter-values-chart"><ResponsiveContainer width="100%" height="100%"><LineChart data={visibleData} margin={{ top: 10, right: 12, bottom: 4, left: 0 }}>
           <CartesianGrid stroke="#edf0f5" vertical={false} /><XAxis dataKey="label" tick={{ fill: "#8995a8", fontSize: 12 }} tickLine={false} axisLine={false} minTickGap={35} /><YAxis domain={["auto", "auto"]} tick={{ fill: "#8995a8", fontSize: 12 }} tickLine={false} axisLine={false} width={60} />
           <Tooltip labelFormatter={(label, payload) => payload?.[0]?.payload.fullLabel || label} contentStyle={{ borderRadius: 12, border: "1px solid #e8edf3", boxShadow: "0 8px 24px #17243b12" }} />
           <Line type="monotone" dataKey="value" name={points.find((point) => point.id === pointId)?.name || "Messwert"} stroke="#187347" strokeWidth={2} dot={visibleData.length === 1} connectNulls />
-        </LineChart></ResponsiveContainer></div>
-        <div className="meter-values-zoom">
-          <label>Von<input aria-label="Zoom Anfang" type="range" min={0} max={maxIndex} value={range.start} disabled={maxIndex < 1} onChange={(event) => {
-            const value = Number(event.target.value);
-            setRange((current) => ({ ...current, start: Math.min(value, current.end) }));
-          }} /></label>
-          <label>Bis<input aria-label="Zoom Ende" type="range" min={0} max={maxIndex} value={range.end} disabled={maxIndex < 1} onChange={(event) => {
-            const value = Number(event.target.value);
-            setRange((current) => ({ ...current, end: Math.max(value, current.start) }));
-          }} /></label>
-        </div>
-        <p className="field-help">Ausgewählter Zeitraum: {chartData[range.start]?.fullLabel} – {chartData[range.end]?.fullLabel}. Mit den Reglern kann in den Messzeitraum hineingezoomt werden.</p>
+        </LineChart></ResponsiveContainer></div> : <div className="chart-placeholder">Keine Messwerte im gewählten Zeitraum.</div>}
+        {visibleData.length > 0 && <p className="field-help">Ausgewählter Zeitraum: {visibleData[0].fullLabel} – {visibleData[visibleData.length - 1].fullLabel}. Mit den Datumsfeldern kann der Messzeitraum eingegrenzt werden.</p>}
       </> : <div className="chart-placeholder">Für diesen Zähler sind noch keine Messwerte vorhanden.</div>}
     </div>}
   </Modal>;
